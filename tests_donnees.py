@@ -96,6 +96,10 @@ PAIRES = [
     ("Eint. Frankfurt U19", "Eintracht Frankfurt"), ("Bor. M'gladbach II", "Borussia Mönchengladbach"),
     ("1.FC Nürn. II", "1.FC Nürnberg"), ("Sporting CP B", "Sporting CP"), ("Benfica Sub-23", "SL Benfica"),
     ("Chelsea U21", "Chelsea FC"), ("Arsenal U23", "Arsenal FC"), ("Liverpool U18", "Liverpool FC"),
+    # Abréviations écrites par Transfermarkt : "Yth." (youth), "Jgd." (Jugend), "Res." (reserves), "You", "Y", "Y17", "S15", "Jeugd", "Gio.", "For."
+    ("Lorient Yth.", "FC Lorient"), ("Tijuana Jgd.", "Club Tijuana"), ("Kitchee Res.", "Kitchee"), ("Real Oviedo You", "Real Oviedo"),
+    ("Marítimo Y", "CS Marítimo"), ("Vizela Y17", "FC Vizela"), ("Famalicão S15", "FC Famalicão"), ("Excelsior Jeugd", "Excelsior"),
+    ("Renate Gio.", "Renate"), ("Toulouse For.", "FC Toulouse"), ("Barcelona Atl.", "FC Barcelona"),
 ]
 
 
@@ -140,16 +144,44 @@ def test_inter():
     verifier("Inter : joueur des deux clubs départagé par la date", [n for _, _, n in d.carriere_affichee("c4")] == ["Inter Milan", "Inter Miami CF"], d.carriere_affichee("c4"))
 
 
+# --- 3 bis. Rattachement forcé : sigle (RM Castilla) et équipe sans club mère (Jeju United U18) ------
+
+def test_rattachement_force():
+    clubs = {"r1": "Real Madrid", "r2": "Racing Mulhouse", "c1": "RM Castilla", "j1": "Jeju United U18", "j2": "JEF United", "e1": "Excelsior Jeugd"}
+    joueurs = {}
+    # 6 joueurs passés par RM Castilla puis Real Madrid : la preuve désigne Real Madrid et pas Racing Mulhouse (initiales aussi compatibles)
+    for i in range(6):
+        joueurs[f"c{i}"] = joueur(f"Castilla {i}", [("c1", "2010", "2012"), ("r1", "2012", "2016")])
+    joueurs["m"] = joueur("Mulhousien", [("r2", "2000", "2002")])
+    # Une équipe de jeunes sans club mère (Jeju) ne doit PAS être rattachée à un club à l'orthographe seulement proche (JEF United)
+    joueurs["j"] = joueur("Jeune de Jeju", [("j1", "2015", "2017")])
+    joueurs["f"] = joueur("Joueur JEF", [("j2", "2015", "2017")])
+    joueurs["e"] = joueur("Jeune Excelsior", [("e1", "2015", "2017")])
+    charger(clubs, joueurs)
+    verifier("RM Castilla -> Real Madrid (initiales + joueurs)", d.carriere_affichee("c0")[0][2] == "Real Madrid", d.carriere_affichee("c0"))
+    verifier("Jeju United U18 n'est pas rattaché à JEF United", d.carriere_affichee("j")[0][2] != "JEF United", d.carriere_affichee("j"))
+    verifier("Jeju United U18 devient « Jeju United » (sans marqueur)", d.carriere_affichee("j")[0][2] == "Jeju United", d.carriere_affichee("j"))
+    verifier("Excelsior Jeugd devient « Excelsior »", d.carriere_affichee("e")[0][2] == "Excelsior", d.carriere_affichee("e"))
+    verifier("aucun club jeune/réserve ne reste jouable", not [c for c in d.JOUEURS_PAR_CLUB if d.est_equipe_jeunes_cle(c)], list(d.JOUEURS_PAR_CLUB))
+
+
 # --- 4. Équipe de jeunes ambiguë (Manchester U19) et noms courts rapprochés par les joueurs ----------
 
 def test_ambigus_et_noms_courts():
     clubs = {"281": "Manchester City", "985": "Manchester United", "j1": "Manchester U19", "62": "Manchester 62", "f1": "FC United of Manchester"}
     joueurs = {"a": joueur("Jeune City", [("j1", "2005", "2007"), ("281", "2007", "2012")]), "b": joueur("Jeune uniquement U19", [("j1", "2005", "2007")]),
                "c": joueur("Jeune United", [("j1", "2005", "2007"), ("985", "2007", "2012")]), "x": joueur("Joueur 62", [("62", "2000", "2003")])}
+    # City et United sont plus peuplés que « Manchester 62 » : en l'absence de preuve, le plus peuplé est le plus probable
+    for i in range(4):
+        joueurs[f"city{i}"] = joueur(f"Citizen {i}", [("281", "2000", "2003")])
+        joueurs[f"utd{i}"] = joueur(f"Red {i}", [("985", "2000", "2003")])
     charger(clubs, joueurs)
     suggestions = [d.NOMS_CLUBS[c] for c in d.suggestions_clubs("manch")]
     verifier("Manchester U19 n'est plus proposé comme club", not any("U19" in n for n in suggestions), suggestions)
-    verifier("Manchester U19 est listé comme équipe non rattachée", any("U19" in d.NOMS_CLUBS.get(k, "") for k in d.JEUNES_MASQUES), d.JEUNES_MASQUES)
+    verifier("Manchester U19 n'est plus masqué : il est rattaché à un club mère", not d.JEUNES_MASQUES, d.JEUNES_MASQUES)
+    verifier("aucun club jeune/réserve ne reste jouable", not [c for c in d.JOUEURS_PAR_CLUB if d.est_equipe_jeunes_cle(c)], list(d.JOUEURS_PAR_CLUB))
+    verifier("joueur uniquement U19 : rattaché à un club Manchester", [n for _, _, n in d.carriere_affichee("b")][0] in ("Manchester City", "Manchester United"), d.carriere_affichee("b"))
+    verifier("joueur de U19 puis United garde Manchester United", d.carriere_affichee("c")[0][2] == "Manchester United", d.carriere_affichee("c"))
     verifier("joueur de U19 puis City garde Manchester City", d.carriere_affichee("a")[0][2] == "Manchester City", d.carriere_affichee("a"))
     # Noms courts : deux sources, sans numéro Transfermarkt ; vrais clubs différents séparés
     clubs = {"n1": "Newcastle", "n2": "Newcastle United F.C.", "t1": "Tottenham", "t2": "Tottenham Hotspur F.C.", "a1": "Arsenal", "a2": "AFC Arsenal",
@@ -235,7 +267,7 @@ def test_cache():
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]

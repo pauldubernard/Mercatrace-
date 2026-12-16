@@ -163,13 +163,15 @@ def main():
                "   (club sans identifiant Transfermarkt -> club Transfermarkt ; séjours identiques / joueurs du club)", ""]
     for cle_w, cle_t, sejours, joueurs in sorted(rapproches, key=lambda r: -r[2])[:MAX_PAIRES]:
         lignes.append(f"  - {d.NOMS_CLUBS.get(cle_w, cle_w)} -> {d.NOMS_CLUBS.get(cle_t, cle_t)} : {sejours} séjours identiques sur {joueurs} joueurs")
-    # Équipes de jeunes non rattachées (retirées du jeu) : à rattacher à la main
-    masques = sorted(d.JEUNES_MASQUES.items(), key=lambda element: -element[1])
-    lignes += ["", f"5. ÉQUIPES DE JEUNES OU RÉSERVES NON RATTACHÉES (retirées du jeu) : {len(masques)}",
-               "   (équipe (joueurs concernés) : clubs principaux possibles ; rattachement : {\"Équipe\": \"Club principal\"})", ""]
-    for cle, nombre in masques[:MAX_PAIRES]:
-        possibles = d.RESUME_NOMS_COURTS.get("candidats", {}).get(cle, [])
-        lignes.append(f"  - {d.NOMS_CLUBS.get(cle, cle)} ({nombre})" + (" : " + " / ".join(d.NOMS_CLUBS.get(c, c) for c in possibles[:4]) if possibles else ""))
+    # Équipes de jeunes et réserves rattachées de force au club mère le plus probable (les moins sûres d'abord, à relire)
+    masques = sorted(d.JEUNES_MASQUES.items(), key=lambda element: -element[1])  # doit être vide : plus aucune équipe masquée
+    forces = d.RESUME_JEUNES_FORCES["details"]
+    # Ordre de relecture : d'abord celles sans aucun joueur en commun avec le club mère (les moins sûres), puis par nom
+    forces_tries = sorted(forces, key=lambda f: (f[2] > 0, f[3].startswith("aucun"), f[0]))
+    lignes += ["", f"5. ÉQUIPES DE JEUNES OU RÉSERVES RATTACHÉES AU CLUB MÈRE LE PLUS PROBABLE : {len(forces)} (masquées : {len(masques)})",
+               "   (équipe -> club mère : joueurs en commun, raison ; à corriger si besoin : {\"Équipe\": \"Club principal\"} dans fusions_clubs.json)", ""]
+    for jeune, mere, communs, raison in forces_tries[:MAX_PAIRES]:
+        lignes.append(f"  - {jeune} -> {d.NOMS_CLUBS.get(mere, mere)} : {communs} joueurs en commun, {raison}")
     # Noms de clubs à l'écriture irrégulière
     irreguliers = noms_irreguliers()
     total = sum(len(v) for v in irreguliers.values())
@@ -192,7 +194,7 @@ def main():
         lignes.append(f"  - {d.NOMS_CLUBS.get(cle_a, cle_a)} -> {d.NOMS_CLUBS.get(cle_b, cle_b)} : {identiques} séjours identiques / {communs} joueurs")
     with open(FICHIER_RAPPORT, "w", encoding="utf-8") as f:
         f.write("\n".join(lignes) + "\n")
-    print(f"{len(rapproches)} clubs rapprochés par les joueurs. {len(masques)} équipes de jeunes non rattachées (retirées du jeu). "
+    print(f"{len(rapproches)} clubs rapprochés par les joueurs. {len(forces)} équipes de jeunes ou réserves rattachées au club mère ({len(masques)} masquées). "
           f"{total} noms de clubs à l'écriture irrégulière. "
           f"{len(raccourcis)} noms courts ou mentions rapprochés. {len(orthographe)} rapprochés par orthographe proche.")
     print(f"{len(paires)} paires de clubs proches, {len(suspects)} carrières suspectes, "

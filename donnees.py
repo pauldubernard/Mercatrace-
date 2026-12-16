@@ -123,7 +123,13 @@ JETONS_JEUNES = re.compile(r"^(u\d{2}s?|sub\d{2}|o\d{2}|eds|futuro|beloften|inic
 
 # Marqueurs d'équipe réserve qui ne comptent QU'EN FIN de nom (II, B, C, 2... : "Dortmund II", "DORTM 2", "Real Madrid C")
 # ("young", "youngs"... : "PSG Young" ; jamais en début de nom, donc "Young Boys" reste un club)
-MARQUEURS_FINAUX = {"ii", "iii", "iv", "b", "c", "2", "3", "young", "youngs", "youngster", "youngsters"}
+MARQUEURS_FINAUX = {"ii", "iii", "iv", "b", "c", "2", "3", "young", "youngs", "youngster", "youngsters",
+                    # Abréviations de Transfermarkt : "Benfica Yth", "Arsenal Res.", "Valencia CF You", "Excelsior Jeugd"...
+                    "yth", "yout", "yo", "you", "y", "yt", "jgd", "jg", "jug", "jeugd", "j", "jv", "cj", "gio", "res",
+                    "acad", "acade", "aca", "form", "for", "fo", "and"}
+
+# Codes de catégorie d'âge en fin de nom : "Vizela Y17" (Youth 17), "Famalicão S15" (Sub 15)
+MOTIF_CODE_JEUNES = re.compile(r"^[ys]\d{2}$")
 
 # Mots qui suivent un marqueur et en font partie : "PSG Youth Team", "PSG Young Players"
 COMPLEMENTS_MARQUEUR = {"team", "teams", "players", "squad", "side"}
@@ -131,7 +137,16 @@ COMPLEMENTS_MARQUEUR = {"team", "teams", "players", "squad", "side"}
 # Équipes réserves connues dont le nom ne contient aucun marqueur : nom normalisé -> nom du club principal
 ALIAS_EQUIPES_LIEES = {"barcelona atletic": "barcelona", "bilbao athletic": "athletic bilbao",
                        "atletico madrileno": "atletico madrid", "sevilla atletico": "sevilla", "celta fortuna": "celta vigo",
-                       "betis deportivo": "real betis", "levante atletic": "levante", "elche ilicitano": "elche"}
+                       "betis deportivo": "real betis", "levante atletic": "levante", "elche ilicitano": "elche",
+                       # "Atl." = Atlético (réserve) : trop ambigu comme marqueur seul ("Barrio Atl."), donc cité clé par clé
+                       "barcelona atl": "barcelona", "las palmas atl": "las palmas", "sevilla atl": "sevilla",
+                       # Écritures entre parenthèses des réserves danoises : "IfS (FCM II)" = réserve de FC Midtjylland
+                       "ifs (fcm ii)": "midtjylland", "freja (rfc ii)": "randers", "kb (fck ii)": "københavn",
+                       "fb (fcn ii)": "nordsjaelland",
+                       # "AG U20" = équipe de jeunes de Rionegro Águilas (7 joueurs sur 8 y ont joué)
+                       "u20": "rionegro aguilas",
+                       # "Fabril" = club portugais (Fabril Barreiro) : ses équipes de jeunes sont regroupées sous "Fabril"
+                       "fabril youth": "fabril", "fabril u17": "fabril", "fabril u15": "fabril"}
 
 # Même liste de marqueurs, pour retirer les mots d'un nom écrit normalement ("Rapid U19" -> "Rapid", "Dortmund II" -> "Dortmund")
 MOTIF_JEUNES_TEXTE = re.compile(r"\b(?:[a-e][\s-](?=jugend|junioren)|u[\s-]?\d{2}s?|under[\s-]?\d{2}s?|onder[\s-]?\d{2}|o\d{2}|"
@@ -139,11 +154,12 @@ MOTIF_JEUNES_TEXTE = re.compile(r"\b(?:[a-e][\s-](?=jugend|junioren)|u[\s-]?\d{2
                                 r"juvenis|juvenile|juniores|primavera|academy|jeunes|cadetes?|infantil|alev[ií]n|benjamin|"
                                 r"giovanili|jugend|nachwuchs|espoirs|castilla|jong|reserves?|reservas?|amateure|amateurs|"
                                 r"mestalla|promesas|fabril)\b", re.IGNORECASE)
-MOTIF_FINAL_TEXTE = re.compile(r"(?:\s+|(?<=\.)\s*)(?:(?:II|III|IV|B|C|2|3|Youngs?|Youngsters?)(?:\s+(?:Team|Teams|Players|Squad))?|Team|Teams)\s*$",
+MOTIF_FINAL_TEXTE = re.compile(r"(?:[\s-]+|(?<=\.)\s*)(?:(?:II|III|IV|B|C|2|3|Youngs?|Youngsters?|Yth|Yout|Yo|You|Y|Yt|Jgd|Jg|Jug|Jeugd|J|Jv|Cj|"
+                               r"Gio|Res|Acad|Acade|Aca|Form|For|Fo|and|Junior\s+Team|[YS]\d{2})\.?(?:\s+(?:Team|Teams|Players|Squad))?|Team|Teams)\s*$",
                                re.IGNORECASE)
 
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-16-f"
+VERSION_DONNEES = "2026-12-17-a"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -171,6 +187,11 @@ ORTHO_RATIO_CONFLITS = 3  # et 3 fois plus de séjours identiques que de joueurs
 # Mots qui désignent une équipe féminine (jamais rapprochée d'un club masculin)
 MOTS_FEMININS = {"women", "womens", "woman", "frauen", "damen", "feminin", "feminine", "femenino", "femeni", "femminile",
                  "feminino", "ladies"}
+
+# Rattachement FORCÉ des équipes de jeunes et réserves restantes (choix de Paul : plus aucun club jeune ni réserve)
+# Quand le nom ne suffit pas (« RM Castilla », « FCM Youth »), un club dont les initiales correspondent est aussi
+# proposé, mais seulement s'il a au moins ce nombre de joueurs en commun avec l'équipe liée
+JEUNES_PREUVE_INITIALES = 3
 
 # Ressemblance minimale (0 à 1) pour proposer un club principal dont l'orthographe diffère (Bayern München / Munich)
 SEUIL_RESSEMBLANCE_JEUNES = 0.85
@@ -205,6 +226,8 @@ RESUME_NOMS_COURTS = {"reaffectes": 0, "restants": {}, "candidats": {}}
 # Équipes de jeunes ou réserves qu'on n'a pas pu rattacher à un club principal : retirées des jeux ("plus de clubs
 # jeunes") ; clé de l'équipe -> nombre de joueurs concernés (listées par controle_doublons.py pour décision à la main)
 JEUNES_MASQUES = {}
+# Bilan du rattachement forcé : nombre d'équipes rattachées, et le détail (équipe, club mère, joueurs en commun, raison)
+RESUME_JEUNES_FORCES = {"rattaches": 0, "details": []}
 # Bilan de l'identification par les joueurs : {"fusionnes": nombre, "details": [(club sans identifiant, club retenu, séjours communs, joueurs)]}
 RESUME_IDENTIFICATION = {"fusionnes": 0, "details": []}
 # Bilan du rapprochement des noms courts et des mentions : {"fusionnes": nombre, "details": [(club retiré, club retenu, séjours identiques, joueurs communs)]}
@@ -331,6 +354,8 @@ def _cle_base(nom):
     texte = re.sub(r"\b1\.\s*(fc|fsv|fk|sc|ffc)\b", r"\1", texte)
     # "GmbH & Co. KGaA" : forme juridique allemande retirée avant de découper en mots
     texte = re.sub(r"&\s*co\b\.?(\s*kgaa|\s*kg)?", " ", texte)
+    # Marqueur d'équipe de jeunes collé après un point ("Utd.U21", "Kamen.Yth.") : on le sépare avant de retirer les points
+    texte = re.sub(r"\.(?=(?:u\d{2}|yth|jgd|res|youth)\b)", " ", texte)
     texte = texte.replace(".", "").replace(",", " ")
     jetons = texte.split()
     # Sigles connus remplacés par le nom complet (PSG -> Paris Saint-Germain)
@@ -442,7 +467,7 @@ def calculer_equivalences(cles):
     return equivalences
 
 
-def regrouper_cles(cles, proteges=(), joueurs_par_cle=None):
+def regrouper_cles(cles, proteges=(), joueurs_par_cle=None, regrouper_orphelins=True):
     """Regroupe les clés de clubs : mots dans un autre ordre, puis équipes de jeunes rattachées au club principal.
 
     Renvoie (correspondance, ambigus, orphelins) ; correspondance = {clé d'origine: clé finale}."""
@@ -455,7 +480,7 @@ def regrouper_cles(cles, proteges=(), joueurs_par_cle=None):
         joueurs_finaux.setdefault(equivalences.get(cle, cle), set()).update((joueurs_par_cle or {}).get(cle, ()))
     # Rattachement des équipes de jeunes (désactivable)
     if FUSIONNER_EQUIPES_JEUNES:
-        rattaches, ambigus, orphelins = calculer_rattachements(finales, proteges, joueurs_finaux)
+        rattaches, ambigus, orphelins = calculer_rattachements(finales, proteges, joueurs_finaux, regrouper_orphelins)
     else:
         rattaches, ambigus, orphelins = {}, {}, []
     correspondance = {}
@@ -504,7 +529,12 @@ def retirer_jeunes(cle):
     # et le mot qui les complète ("Youth Team", "Young Players")
     while len(gardes) > 1:
         dernier = gardes[-1]
-        if dernier in MARQUEURS_FINAUX:
+        # "Bayern Munich Junior Team" : « Junior Team » (deux mots) est un marqueur
+        if dernier == "team" and len(gardes) > 2 and gardes[-2] in ("junior", "juniors"):
+            gardes.pop()
+            gardes.pop()
+            a_retire = True
+        elif dernier in MARQUEURS_FINAUX or MOTIF_CODE_JEUNES.match(dernier):
             gardes.pop()
             a_retire = True
         elif dernier in COMPLEMENTS_MARQUEUR and len(gardes) > 2 and (a_retire or gardes[-2] in MARQUEURS_FINAUX):
@@ -518,6 +548,10 @@ def nom_sans_jeunes(nom):
     """Nom d'une équipe liée sans ses marqueurs, en gardant accents et majuscules ("Rapid U19" -> "Rapid")."""
     sans = MOTIF_JEUNES_TEXTE.sub(" ", nom or "")
     sans = re.sub(r"\s+", " ", sans).strip(" -")
+    # Nom entièrement fait de marqueurs ("Fabril Youth" : Fabril est ici un vrai club) : on garde le premier mot
+    mots_nom = (nom or "").split()
+    if not sans and len(mots_nom) >= 2 and not re.sub(r"\s+", " ", MOTIF_JEUNES_TEXTE.sub(" ", " ".join(mots_nom[1:]))).strip(" -"):
+        return mots_nom[0]
     # Marqueur final (II, B, 2...) retiré une fois, sans vider le nom
     reduit = MOTIF_FINAL_TEXTE.sub("", sans).strip(" -")
     return reduit or sans or (nom or "")
@@ -639,7 +673,7 @@ def candidats_parents(cle_jeune, adultes, tiroirs=None):
     return list(dict.fromkeys(trouves))
 
 
-def calculer_rattachements(cles, proteges=(), joueurs_par_cle=None):
+def calculer_rattachements(cles, proteges=(), joueurs_par_cle=None, regrouper_orphelins=True):
     """Cherche le club principal de chaque équipe de jeunes ou réserve.
 
     Renvoie (rattaches, ambigus, orphelins) :
@@ -648,6 +682,8 @@ def calculer_rattachements(cles, proteges=(), joueurs_par_cle=None):
       ambigus   : {clé de l'équipe liée: [clés des clubs principaux possibles]} (rien n'est fusionné) ;
       orphelins : clés des équipes liées sans club principal trouvé.
     joueurs_par_cle : {clé: ensemble de joueurs}, pour la preuve (Inter U19 -> Inter Milan et pas Inter Miami).
+    regrouper_orphelins : si Faux, les équipes sans club principal sont laissées telles quelles (c'est ensuite
+                  rattacher_au_plus_probable qui décide, avec la preuve des joueurs et des initiales).
 
     Les clubs principaux sont classés une seule fois dans des "tiroirs" : chaque équipe liée ne consulte que son
     tiroir au lieu de reparcourir tous les clubs.
@@ -726,8 +762,9 @@ def calculer_rattachements(cles, proteges=(), joueurs_par_cle=None):
             orphelins.append(c)
     # 5) Équipes liées sans aucun club principal : celles de même base sont regroupées entre elles
     #    (Rapid U17 et Rapid II deviennent un seul club "Rapid"), au lieu de rester éparpillées
-    for c in orphelins:
-        rattaches[c] = retirer_jeunes(c)
+    if regrouper_orphelins:
+        for c in orphelins:
+            rattaches[c] = retirer_jeunes(c)
     return rattaches, ambigus, orphelins
 
 
@@ -897,7 +934,8 @@ def _conteneurs_cache():
             ("CLUBS_PAR_JOUEUR", CLUBS_PAR_JOUEUR), ("JOUEURS_PAR_CLUB", JOUEURS_PAR_CLUB), ("INDEX_CLUBS", INDEX_CLUBS),
             ("CLE_PAR_ID", CLE_PAR_ID), ("RESUME_NOMS_COURTS", RESUME_NOMS_COURTS),
             ("RESUME_IDENTIFICATION", RESUME_IDENTIFICATION), ("JEUNES_MASQUES", JEUNES_MASQUES),
-            ("RESUME_RACCOURCIS", RESUME_RACCOURCIS), ("RESUME_ORTHOGRAPHE", RESUME_ORTHOGRAPHE)]
+            ("RESUME_RACCOURCIS", RESUME_RACCOURCIS), ("RESUME_ORTHOGRAPHE", RESUME_ORTHOGRAPHE),
+            ("RESUME_JEUNES_FORCES", RESUME_JEUNES_FORCES)]
 
 
 def _charger_cache(empreinte):
@@ -1321,6 +1359,142 @@ def fusionner_orthographe_proche(cle_par_id, proteges=()):
     return bilan
 
 
+def _initiales_compatibles(base, cle_club_adulte):
+    """Vrai si les lettres de la base se retrouvent, dans l'ordre, dans le nom du club, en commençant par la même lettre.
+
+    Exemples : "rm" -> "real madrid" (r...m), "fcm" -> "fc midtjylland", "tfc" -> "toronto fc".
+    Ce test est très large : il ne sert JAMAIS seul, il faut toujours la preuve des joueurs en commun."""
+    lettres_base = "".join(ch for ch in base if ch.isalnum())
+    # Au moins 2 lettres
+    if len(lettres_base) < 2:
+        return False
+    # Le sigle peut contenir le "FC" que la clé du club a perdu ("fcm" -> "fc midtjylland", "tfc" -> "toronto fc") :
+    # on essaie donc le nom seul, puis avec "fc" devant, puis avec "fc" derrière
+    nom = cle_sans_mentions(cle_club_adulte)
+    for variante in (nom, "fc " + nom, nom + " fc"):
+        lettres_club = "".join(ch for ch in variante if ch.isalnum())
+        # La première lettre doit être la même
+        if not lettres_club or lettres_base[0] != lettres_club[0]:
+            continue
+        # Sous-suite : chaque lettre de la base doit apparaître après la précédente dans le nom du club
+        reste = iter(lettres_club)
+        if all(lettre in reste for lettre in lettres_base):
+            return True
+    return False
+
+
+def _nom_solide(sm_base, cle_club_adulte, noms_exacts):
+    """Vrai si le NOM seul suffit à désigner ce club (sans preuve par les joueurs). Quatre cas sûrs :
+      A. nom identique, à une mention près ("benfica" -> "sl benfica") ;
+      B. le club commence par la base ("inter" -> "inter milan") ;
+      C. la base est le début abrégé des mots du club, en partant du PREMIER mot ("dortm" -> "borussia dortmund") ;
+      D. la base est le nom du club privé d'un petit préfixe de 4 lettres au plus ("hollandia" -> "hvv hollandia").
+    Une simple ressemblance d'orthographe ("jeju united" ~ "jef united") ne suffit PAS."""
+    if cle_club_adulte in noms_exacts:
+        return True
+    mots_base = sm_base.split()
+    mots_club = cle_sans_mentions(cle_club_adulte).split()
+    if not mots_base or not mots_club:
+        return False
+    # B. le club commence par les mots de la base
+    if mots_club[:len(mots_base)] == mots_base and len(mots_club) > len(mots_base):
+        return True
+    # C. début abrégé en partant du premier mot du club
+    if mots_club[0].startswith(mots_base[0]) and len(mots_base[0]) >= (1 if len(mots_base) >= 2 else 3) \
+            and _correspond_abrege(mots_base, mots_club):
+        return True
+    # D. même nom après un petit préfixe (CSM Alexandria, HVV Hollandia)
+    return len(mots_club) > len(mots_base) and len(mots_club[0]) <= 4 and mots_club[1:] == mots_base
+
+
+def rattacher_au_plus_probable(cle_par_id, proteges=()):
+    """Rattache TOUTES les équipes de jeunes et réserves restantes au club mère le plus probable.
+
+    Appelée après les autres règles (qui ne rattachent que lorsqu'elles sont sûres) : il ne doit plus rester aucun
+    club « U19 », « Youth », « II », « Réserve », « 2 », « 3 »... dans le jeu. Pour chaque équipe liée :
+      1. on cherche les clubs principaux possibles d'après le nom (identique, à une mention près, abrégé, orthographe proche) ;
+      2. on y ajoute les clubs dont les initiales correspondent ET qui ont au moins JEUNES_PREUVE_INITIALES joueurs
+         en commun avec l'équipe liée (« RM Castilla » -> Real Madrid) ;
+      3. on choisit le plus probable : d'abord celui qui a le plus de joueurs en commun, puis celui dont le nom est
+         identique, puis le plus peuplé ;
+      4. sans aucun candidat, l'équipe est regroupée sous son nom sans marqueur (« Rapid U17 » + « Rapid II » = « Rapid »).
+    Une équipe refusée par Paul dans fusions_clubs.json ({"X": "X"}) n'est pas touchée.
+    Modifie cle_par_id et renvoie le bilan {"rattaches": nombre, "details": [(équipe, club, joueurs en commun, raison)]}."""
+    bilan = {"rattaches": 0, "details": []}
+    toutes = {c for c in cle_par_id.values() if c}
+    # Équipes liées restantes (hors refus de Paul) et clubs principaux
+    jeunes = sorted(c for c in toutes if est_equipe_jeunes_cle(c) and c not in proteges)
+    adultes = {c for c in toutes if not est_equipe_jeunes_cle(c)}
+    # Joueurs de chaque club (clé finale actuelle) et clubs principaux de chaque joueur
+    joueurs_de = {}
+    adultes_du_joueur = {}
+    for qid, fiche in JOUEURS.items():
+        for passage in fiche["carriere"]:
+            cle = cle_par_id.get(passage[0])
+            if not cle:
+                continue
+            joueurs_de.setdefault(cle, set()).add(qid)
+            if cle in adultes:
+                adultes_du_joueur.setdefault(qid, set()).add(cle)
+    tiroirs = _preparer_adultes(adultes)
+    # Destination de chaque équipe liée : {clé de l'équipe: clé du club mère}
+    destination = {}
+    # Numéro romain AU MILIEU du nom ("Astra II Giurgiu", "FC Flora II Tallinn") : équipe réserve du club sans ce numéro,
+    # SEULEMENT si ce club existe (Willem II Tilburg reste un vrai club, car "Willem Tilburg" n'existe pas)
+    for a in sorted(adultes):
+        mots = a.split()
+        if a not in proteges and any(m in ("ii", "iii") for m in mots[:-1]):
+            sans_numero = [m for m in mots if m not in ("ii", "iii")]
+            meres = [b for b in tiroirs["sans_mentions"].get(signature(cle_sans_mentions(" ".join(sans_numero))), []) if b != a]
+            if len(meres) == 1:
+                destination[a] = meres[0]
+                bilan["details"].append((a, meres[0], 0, "numéro romain au milieu du nom"))
+    for jeune in jeunes:
+        base = retirer_jeunes(jeune)
+        sm_base = cle_sans_mentions(base)
+        # Joueurs en commun avec chaque club principal (la preuve)
+        communs = {}
+        for qid in joueurs_de.get(jeune, ()):
+            for a in adultes_du_joueur.get(qid, ()):
+                communs[a] = communs.get(a, 0) + 1
+        # 1) Candidats d'après le nom
+        candidats = candidats_parents(jeune, adultes, tiroirs)
+        noms_exacts = set(tiroirs["signature"].get(signature(base), [])) | set(tiroirs["sans_mentions"].get(signature(sm_base), []))
+        raison = "nom"
+        # 2) Candidats d'après les initiales, avec preuve des joueurs
+        for a, n in communs.items():
+            if n >= JEUNES_PREUVE_INITIALES and a not in candidats and _initiales_compatibles(sm_base, a):
+                candidats.append(a)
+        if not candidats:
+            # 4) Aucun candidat : regroupement sous le nom sans marqueur
+            destination[jeune] = base or jeune
+            bilan["details"].append((jeune, destination[jeune], 0, "aucun club mère trouvé : regroupée sous son nom"))
+            continue
+        # Un candidat n'est retenu que s'il a au moins un joueur en commun OU si son nom suffit (_nom_solide) :
+        # une orthographe seulement proche, sans aucun joueur en commun, n'est pas une preuve
+        candidats = [a for a in candidats if communs.get(a, 0) >= 1 or _nom_solide(sm_base, a, noms_exacts)]
+        if not candidats:
+            destination[jeune] = base or jeune
+            bilan["details"].append((jeune, destination[jeune], 0, "aucun club mère sûr : regroupée sous son nom"))
+            continue
+        # 3) Le plus probable : plus de joueurs en commun, puis nom identique, puis club le plus peuplé, puis ordre alphabétique
+        choix = min(candidats, key=lambda a: (-communs.get(a, 0), a not in noms_exacts, -len(joueurs_de.get(a, ())), a))
+        if communs.get(choix, 0) == 0:
+            raison = "nom seul (aucun joueur en commun)"
+        elif len(candidats) > 1:
+            raison = "plusieurs possibles, départagés par les joueurs"
+        else:
+            raison = "nom + joueurs"
+        destination[jeune] = choix
+        bilan["details"].append((jeune, choix, communs.get(choix, 0), raison))
+    # Application : tous les identifiants d'une équipe liée prennent la clé de leur club mère
+    for club_id, cle in cle_par_id.items():
+        if cle in destination:
+            cle_par_id[club_id] = destination[cle]
+    bilan["rattaches"] = len(destination)
+    return bilan
+
+
 def construire_index():
     """Prépare les index de recherche des joueurs et des clubs."""
     # Réinitialise les index (utile si on recharge les données)
@@ -1353,7 +1527,7 @@ def construire_index():
             cle = cle_par_id.get(passage[0])
             if cle:
                 joueurs_par_cle0.setdefault(cle, set()).add(qid)
-    correspondance, ambigus_jeunes, _ = regrouper_cles(cles_utilisees, cles_protegees(), joueurs_par_cle0)
+    correspondance, ambigus_jeunes, _ = regrouper_cles(cles_utilisees, cles_protegees(), joueurs_par_cle0, regrouper_orphelins=False)
     for club_id, cle in cle_par_id.items():
         cle_par_id[club_id] = correspondance.get(cle, cle)
     # Clubs sans identifiant Transfermarkt rattachés au club qui a les mêmes séjours de joueurs (indépendamment du nom)
@@ -1373,6 +1547,10 @@ def construire_index():
     PROGRES["texte"] = "Noms courts ambigus (Inter Milan ou Inter Miami)"
     RESUME_NOMS_COURTS.clear()
     RESUME_NOMS_COURTS.update(resoudre_noms_courts(cle_par_id, ambigus_jeunes))
+    # Toutes les équipes de jeunes et réserves restantes sont rattachées au club mère le plus probable
+    PROGRES["texte"] = "Rattachement des équipes de jeunes et réserves au club mère"
+    RESUME_JEUNES_FORCES.clear()
+    RESUME_JEUNES_FORCES.update(rattacher_au_plus_probable(cle_par_id, cles_protegees()))
     # Mémorisée pour l'affichage des carrières (noms retenus, passages regroupés)
     CLE_PAR_ID.clear()
     CLE_PAR_ID.update(cle_par_id)
