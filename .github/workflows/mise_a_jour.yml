@@ -31,6 +31,10 @@ jobs:
     defaults:
       run:
         shell: bash
+    # Python écrit en UTF-8 (sinon la console Windows plante sur certains noms de joueurs, ex. « ŭ »)
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     steps:
       # 1. Récupère les fichiers du dépôt (nos scripts Python)
       - name: Récupérer le dépôt
