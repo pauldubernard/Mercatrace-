@@ -1,0 +1,244 @@
+# -*- coding: utf-8 -*-
+"""
+Tests automatiques de donnees.py : on vérifie que les règles sur les clubs marchent, sur des bases FICTIVES.
+
+Lance ce fichier dans Thonny (bouton vert) après chaque changement de donnees.py ou de alias_clubs.json : il affiche une
+ligne OK ou ECHEC par vérification, puis le bilan. Il n'utilise ni ta base, ni tes fichiers fusions_clubs.json et
+transferts_recents.json, et n'écrase pas ton cache : tout se passe dans un dossier temporaire.
+"""
+
+# --- Importations -------------------------------------------------------------------
+
+import json  # Écriture des bases de test
+import os  # Chemins de fichiers
+import tempfile  # Dossier temporaire
+
+import donnees as d  # Module testé
+
+# --- Isolation : le module n'utilise plus que des fichiers temporaires ----------------
+
+DOSSIER = tempfile.mkdtemp(prefix="mercatrace_tests_")  # Dossier temporaire
+d.FICHIER_CACHE = os.path.join(DOSSIER, "cache_index.pickle")  # Cache de test
+d.FICHIER_FUSIONS = os.path.join(DOSSIER, "absent_fusions.json")  # Pas de fusions manuelles
+d.FICHIER_FUSIONS_AUTO = os.path.join(DOSSIER, "absent_fusions_auto.json")  # Pas de fusions automatiques
+d.FICHIER_TRANSFERTS = os.path.join(DOSSIER, "absent_transferts.json")  # Pas de transferts saisis
+d.FICHIER_TRANSFERTS_IMPORTES = os.path.join(DOSSIER, "absent_importes.json")  # Pas de transferts importés
+
+RESULTATS = []  # (nom du test, réussi ou non)
+
+
+def verifier(nom, condition, detail=""):
+    """Enregistre et affiche le résultat d'une vérification."""
+    RESULTATS.append((nom, bool(condition)))
+    print(("OK    " if condition else "ECHEC ") + nom + ("" if condition else f"  -> {detail}"))
+
+
+def charger(clubs, joueurs):
+    """Écrit une base de test dans le dossier temporaire et la charge (cache effacé avant)."""
+    chemin = os.path.join(DOSSIER, "joueurs_test.json")
+    with open(chemin, "w", encoding="utf-8") as f:
+        json.dump({"clubs": clubs, "joueurs": joueurs}, f)
+    if os.path.exists(d.FICHIER_CACHE):
+        os.remove(d.FICHIER_CACHE)
+    return d.charger_fichier(chemin)
+
+
+def joueur(nom, passages, liens=1):
+    """Joueur de test : passages = liste de (identifiant du club, début, fin)."""
+    return {"nom": nom, "naissance": "1990-01-01", "liens": liens, "carriere": [list(p) for p in passages]}
+
+
+# --- 1. Variantes d'écriture d'un même club (dictionnaire openfootball + règles de noms) -----------
+
+def test_variantes():
+    groupes = {
+        "Manchester United": ["Man Utd", "Man. United", "Manchester U.", "Manchester Utd.", "Manchester United FC", "Manchester United Football Club"],
+        "Newcastle": ["Newcastle", "Newcastle Utd.", "Newcastle United", "Newcastle United FC", "Newcastle United F.C."],
+        "Wolves": ["Wolves", "Wolverhampton", "Wolverhampton Wanderers FC", "Wolverhampton Wanderers"],
+        "Tottenham": ["Tottenham", "Spurs", "Tottenham Hotspur", "Tottenham Hotspur Football Club", "Tottenham Hotspur F.C."],
+        "Leeds": ["Leeds", "Leeds United", "Leeds Utd", "Leeds United FC"],
+        "Brighton": ["Brighton", "Brighton & Hove Albion", "Brighton and Hove Albion", "Brighton & Hove Albion FC"],
+        "West Ham": ["West Ham", "West Ham United", "West Ham Utd"],
+        "Chelsea": ["Chelsea", "Chelsea FC", "FC Chelsea", "Chelsea F.C.", "Chelsea Football Club", "CHELSEA FC"],
+        "Arsenal": ["Arsenal", "Arsenal FC", "FC Arsenal", "Arsenal F.C.", "Arsenal Football Club"],
+        "Bayern": ["Bayern München", "FC Bayern Munich", "Bayern Munich", "FC Bayern München", "Fußball-Club Bayern München e.V."],
+        "Dortmund": ["Borussia Dortmund", "BVB", "Borussia Dortmund GmbH & Co. KGaA"],
+        "Atlético": ["Atlético Madrid", "Atletico de Madrid", "Club Atlético de Madrid", "Atlético de Madrid"],
+        "PSG": ["PSG", "Paris SG", "Paris Saint-Germain", "Paris Saint-Germain Football Club"],
+        "Milan": ["AC Milan", "Associazione Calcio Milan", "A.C. Milan"],
+        "Inter Milan": ["Inter Milan", "Football Club Internazionale Milano", "Internazionale"],
+        "Cologne": ["1.FC Köln", "FC Cologne", "Köln"],
+        "Marseille": ["Olympique Marseille", "Olympique de Marseille"],
+    }
+    for club, noms in groupes.items():
+        cles = {n: d.cle_club(n) for n in noms}
+        verifier(f"variantes de {club} = une seule clé", len(set(cles.values())) == 1, cles)
+    # Clubs différents : ne jamais fusionner
+    for a, b in [("Wimbledon", "AFC Wimbledon"), ("FC Barcelona", "Barcelona SC"), ("Union Berlin", "Union Saint-Gilloise"),
+                 ("Arsenal", "Arsenal Tula"), ("Sporting CP", "Sporting Gijón"), ("Real Madrid", "Real Sociedad"),
+                 ("Newcastle United", "Newcastle Jets"), ("Inter Milan", "Inter Miami CF"), ("Manchester United", "Manchester City"),
+                 ("Bayern Munich", "Bayer Leverkusen"), ("FC United of Manchester", "Manchester United"), ("Dynamo Dresden", "Dynamo Kyiv")]:
+        verifier(f"clubs différents : {a} / {b}", d.cle_club(a) != d.cle_club(b), d.cle_club(a))
+
+
+# --- 2. Équipes de jeunes et réserves ---------------------------------------------------------
+
+PAIRES = [
+    ("Borussia Dortmund U19", "Borussia Dortmund"), ("DORTM 2", "Borussia Dortmund"), ("Dortmund II", "Borussia Dortmund"),
+    ("B. Dortmund II", "Borussia Dortmund"), ("Dortmund A-Jugend", "Borussia Dortmund"), ("Bayern Munich II", "FC Bayern Munich"),
+    ("FC Bayern Munich Amateure", "FC Bayern Munich"), ("Real Madrid Castilla", "Real Madrid"), ("Real Madrid C", "Real Madrid"),
+    ("R. Madrid C", "Real Madrid"), ("FC Barcelona B", "FC Barcelona"), ("Barcelona Atlètic", "FC Barcelona"), ("Barça Infantil", "FC Barcelona"),
+    ("Atl. Madrid B", "Atlético de Madrid"), ("Man Utd U21", "Manchester United"), ("Manchester City EDS", "Manchester City"),
+    ("PSG U19", "Paris Saint-Germain"), ("PSG Youngs", "Paris Saint-Germain"), ("PSG Young Team", "Paris Saint-Germain"),
+    ("Paris SG II", "Paris Saint-Germain"), ("Juventus Next Gen", "Juventus FC"), ("Milan Futuro", "AC Milan"),
+    ("Jong Ajax", "AFC Ajax"), ("Ajax Onder 21", "AFC Ajax"), ("Feyenoord O19", "Feyenoord"), ("Spurs U18", "Tottenham Hotspur"),
+    ("Bilbao Athletic", "Athletic Bilbao"), ("Valencia Mestalla", "Valencia CF"), ("VfL Wolfsb. II", "VfL Wolfsburg"),
+    ("Eint. Frankfurt U19", "Eintracht Frankfurt"), ("Bor. M'gladbach II", "Borussia Mönchengladbach"),
+    ("1.FC Nürn. II", "1.FC Nürnberg"), ("Sporting CP B", "Sporting CP"), ("Benfica Sub-23", "SL Benfica"),
+    ("Chelsea U21", "Chelsea FC"), ("Arsenal U23", "Arsenal FC"), ("Liverpool U18", "Liverpool FC"),
+]
+
+
+def test_jeunes():
+    clubs, joueurs, ids = {}, {}, {}
+
+    def cid(nom):
+        if nom not in ids:
+            ids[nom] = str(len(ids) + 1)
+            clubs[ids[nom]] = nom
+        return ids[nom]
+
+    for k, (jeune, parent) in enumerate(PAIRES):
+        # Un joueur passé par l'équipe liée puis par le club principal (preuve), un autre seulement au club principal
+        joueurs[f"p{k}"] = joueur(f"Jeune {k}", [(cid(jeune), "2010", "2013"), (cid(parent), "2013", "2018")])
+        joueurs[f"q{k}"] = joueur(f"Autre {k}", [(cid(parent), "2015", "2019")])
+    charger(clubs, joueurs)
+    for k, (jeune, parent) in enumerate(PAIRES):
+        reconnu = d.est_equipe_jeunes_cle(d.cle_club(jeune))
+        une_ligne = len(d.carriere_affichee(f"p{k}")) == 1
+        verifier(f"jeune/réserve : {jeune} -> {parent}", reconnu and une_ligne, f"reconnue={reconnu}, carrière={d.carriere_affichee(f'p{k}')}")
+    # Aucun vrai club pris pour une équipe de jeunes
+    for nom in ["Young Boys", "Boca Juniors", "Argentinos Juniors", "Schalke 04", "Mainz 05", "Hamburger SV", "Sporting CP", "Club Brugge KV", "Real Madrid"]:
+        verifier(f"vrai club non confondu : {nom}", not d.est_equipe_jeunes_cle(d.cle_club(nom)))
+
+
+# --- 3. Inter : Milan ou Miami, joueur par joueur ----------------------------------------------
+
+def test_inter():
+    clubs = {"46": "Inter", "wd:1": "Inter Milan", "69261": "Inter Miami CF"}
+    # Inter Milan : 450 joueurs ; Inter Miami : 40 joueurs, tous arrivés depuis 2020 (les dates ne sont fiables qu'à partir de 30 joueurs)
+    joueurs = {f"m{i}": joueur(f"Milaniste {i}", [("wd:1", str(1990 + i % 25), str(1992 + i % 25))]) for i in range(450)}
+    joueurs.update({f"f{i}": joueur(f"Floridien {i}", [("69261", str(2020 + i % 4), str(2022 + i % 4))]) for i in range(40)})
+    joueurs["c1"] = joueur("Ancien sans preuve", [("46", "2005", "2010")])
+    joueurs["c2"] = joueur("Messi test", [("46", "2023", None), ("69261", "2023", None)])
+    joueurs["c3"] = joueur("Récent sans preuve", [("46", "2022", "2024")])
+    joueurs["c4"] = joueur("Les deux", [("46", "2010", "2012"), ("wd:1", "2011", "2012"), ("69261", "2023", None)])
+    charger(clubs, joueurs)
+    verifier("Inter : un passage de 2005 est Inter Milan", d.carriere_affichee("c1")[0][2] == "Inter Milan", d.carriere_affichee("c1"))
+    verifier("Inter : un joueur passé par Miami reste à Inter Miami", d.carriere_affichee("c2")[0][2] == "Inter Miami CF", d.carriere_affichee("c2"))
+    verifier("Inter : club nettement plus peuplé = Inter Milan", d.carriere_affichee("c3")[0][2] == "Inter Milan", d.carriere_affichee("c3"))
+    verifier("Inter : joueur des deux clubs départagé par la date", [n for _, _, n in d.carriere_affichee("c4")] == ["Inter Milan", "Inter Miami CF"], d.carriere_affichee("c4"))
+
+
+# --- 4. Équipe de jeunes ambiguë (Manchester U19) et noms courts rapprochés par les joueurs ----------
+
+def test_ambigus_et_noms_courts():
+    clubs = {"281": "Manchester City", "985": "Manchester United", "j1": "Manchester U19", "62": "Manchester 62", "f1": "FC United of Manchester"}
+    joueurs = {"a": joueur("Jeune City", [("j1", "2005", "2007"), ("281", "2007", "2012")]), "b": joueur("Jeune uniquement U19", [("j1", "2005", "2007")]),
+               "c": joueur("Jeune United", [("j1", "2005", "2007"), ("985", "2007", "2012")]), "x": joueur("Joueur 62", [("62", "2000", "2003")])}
+    charger(clubs, joueurs)
+    suggestions = [d.NOMS_CLUBS[c] for c in d.suggestions_clubs("manch")]
+    verifier("Manchester U19 n'est plus proposé comme club", not any("U19" in n for n in suggestions), suggestions)
+    verifier("Manchester U19 est listé comme équipe non rattachée", any("U19" in d.NOMS_CLUBS.get(k, "") for k in d.JEUNES_MASQUES), d.JEUNES_MASQUES)
+    verifier("joueur de U19 puis City garde Manchester City", d.carriere_affichee("a")[0][2] == "Manchester City", d.carriere_affichee("a"))
+    # Noms courts : deux sources, sans numéro Transfermarkt ; vrais clubs différents séparés
+    clubs = {"n1": "Newcastle", "n2": "Newcastle United F.C.", "t1": "Tottenham", "t2": "Tottenham Hotspur F.C.", "a1": "Arsenal", "a2": "AFC Arsenal",
+             "w1": "Wimbledon", "w2": "AFC Wimbledon"}
+    joueurs, n = {}, 0
+    for court, long in (("n1", "n2"), ("t1", "t2"), ("a1", "a2")):
+        for i in range(120):
+            n += 1; joueurs[f"s{n}"] = joueur(f"Seul {n}", [(court, str(2000 + i % 15), str(2003 + i % 15))])
+        for i in range(40):
+            n += 1; joueurs[f"d{n}"] = joueur(f"Double {n}", [(court, str(2001 + i % 15), str(2004 + i % 15)), (long, str(2001 + i % 15), str(2004 + i % 15))])
+    for i in range(40):
+        n += 1; joueurs[f"w{n}"] = joueur(f"Wim {n}", [("w1", "1995", "1998")]); n += 1; joueurs[f"v{n}"] = joueur(f"AFC {n}", [("w2", "2005", "2010")])
+    for i in range(6):
+        n += 1; joueurs[f"m{n}"] = joueur(f"Passé {n}", [("w1", "1996", "1999"), ("w2", "2005", "2008")])
+    charger(clubs, joueurs)
+    noms = {d.NOMS_CLUBS[c] for c in d.JOUEURS_PAR_CLUB}
+    verifier("Newcastle et Newcastle United F.C. = un seul club", sum("Newcastle" in x for x in noms) == 1, noms)
+    verifier("Tottenham et Tottenham Hotspur F.C. = un seul club", sum("Tottenham" in x for x in noms) == 1, noms)
+    verifier("Arsenal et AFC Arsenal = un seul club", sum("Arsenal" in x for x in noms) == 1, noms)
+    verifier("Wimbledon et AFC Wimbledon restent deux clubs", sum("Wimbledon" in x for x in noms) == 2, noms)
+    verifier("le club fusionné s'affiche avec le nom complet et sans points", "Newcastle United FC" in noms, noms)
+
+
+# --- 5. Orthographe proche (dernier recours) : seulement avec preuve par les joueurs ------------------
+
+def test_orthographe():
+    clubs = {
+        # Vrai doublon : deux translittérations qu'aucun synonyme connu ne relie ("peterburg" / "petersburg" n'est
+        # pas dans SYNONYMES_MOTS) ; 6 joueurs ont le même séjour dans les deux -> preuve suffisante
+        "o1": "Zenit Sankt-Peterburg", "o2": "Zenit St Petersburg",
+        # Faux ami : deux clubs INVENTÉS à l'orthographe très proche (ressemblance >= 0,88) mais SANS AUCUN joueur
+        # en commun -> doit rester deux clubs séparés (l'orthographe seule ne suffit jamais)
+        "f1": "Clairefontaine Wanderers", "f2": "Clairefontaine Wandereurs",
+    }
+    joueurs = {}
+    for i in range(6):
+        joueurs[f"dup{i}"] = joueur(f"Doublon {i}", [("o1", str(2000 + i), str(2003 + i)), ("o2", str(2000 + i), str(2003 + i))])
+    for i in range(30):
+        joueurs[f"a{i}"] = joueur(f"Alpha {i}", [("f1", str(2000 + i % 10), str(2003 + i % 10))])
+    for i in range(30):
+        joueurs[f"b{i}"] = joueur(f"Beta {i}", [("f2", str(2010 + i % 10), str(2013 + i % 10))])
+    charger(clubs, joueurs)
+    noms = {d.NOMS_CLUBS[c] for c in d.JOUEURS_PAR_CLUB}
+    verifier("orthographe proche + preuve : Zenit Sankt-Peterburg et Zenit St Petersburg ne font qu'un club",
+             sum("Peterburg" in n or "Petersburg" in n for n in noms) == 1, noms)
+    verifier("orthographe proche SANS preuve : deux clubs inventés restent séparés",
+             sum("Clairefontaine" in n for n in noms) == 2, noms)
+
+
+# --- 6. Carrières : passages en double regroupés --------------------------------------------------
+
+def test_carrieres():
+    clubs = {"1": "FC Barcelona", "2": "Barcelona", "3": "Barcelona U19", "4": "Getafe CF", "5": "Chelsea FC", "6": "Chelsea"}
+    cas = {
+        "doublon exact": ([("1", "2010", "2014"), ("2", "2010", "2014")], 1),
+        "doublon décalé d'un an": ([("1", "2010", "2014"), ("2", "2011", "2014")], 1),
+        "jeunes puis équipe première": ([("3", "2008", "2010"), ("1", "2010", "2016")], 1),
+        "vrai retour après un prêt": ([("1", "2005", "2008"), ("4", "2008", "2009"), ("2", "2009", "2012")], 3),
+        "fin connue contre en cours": ([("5", "2023", None), ("6", "2023", "2026")], 1),
+    }
+    joueurs = {nom: joueur(nom, passages) for nom, (passages, _) in cas.items()}
+    charger(clubs, joueurs)
+    for nom, (_, attendu) in cas.items():
+        lignes = d.carriere_affichee(nom)
+        verifier(f"carrière : {nom} -> {attendu} ligne(s)", len(lignes) == attendu, lignes)
+
+
+# --- 7. Cache de démarrage --------------------------------------------------------------------
+
+def test_cache():
+    clubs = {"1": "FC Barcelona", "2": "Paris Saint-Germain"}
+    joueurs = {"a": joueur("Messi", [("1", "2004", "2021"), ("2", "2021", "2023")])}
+    charger(clubs, joueurs)
+    avant = (sorted(d.NOMS_CLUBS.items()), sorted(d.CLE_PAR_ID.items()))
+    # Deuxième chargement SANS effacer le cache : doit donner exactement le même résultat
+    d.JOUEURS.clear(); d.CLUBS.clear(); d.NOMS_CLUBS.clear(); d.CLE_PAR_ID.clear()
+    d.charger_fichier(os.path.join(DOSSIER, "joueurs_test.json"))
+    apres = (sorted(d.NOMS_CLUBS.items()), sorted(d.CLE_PAR_ID.items()))
+    verifier("cache : même résultat qu'un chargement complet", avant == apres)
+
+
+# --- Lancement ----------------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
+    for test in (test_variantes, test_jeunes, test_inter, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
+        print(f"--- {test.__name__}")
+        test()
+    echecs = [nom for nom, ok in RESULTATS if not ok]
+    print(f"\n{len(RESULTATS) - len(echecs)} vérifications réussies sur {len(RESULTATS)}.")
+    if echecs:
+        print("À REVOIR :", *echecs, sep="\n  - ")

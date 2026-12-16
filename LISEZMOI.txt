@@ -1,0 +1,170 @@
+MERCATRACE - Des jeux de football construits sur les carrières des joueurs
+==========================================================================
+
+VERSION JOUABLE DEMANDÉE : un seul clic, aucune manipulation avant de jouer, et SEULEMENT les deux premiers jeux
+------------------------------------------------------------------------------------------------------------------
+Le plus simple : Mercatrace.exe (double-clic), fabriqué par le robot GitHub, voir « MERCATRACE.EXE » plus bas.
+Sans .exe : ouvre accueil.py dans Thonny et clique sur le bouton vert.
+  - S'il n'y a pas encore de joueurs_brut.json dans le dossier (première fois), accueil.py le construit TOUT SEUL
+    (téléchargement + Wikidata), avec la progression affichée en bas de la page. Compte quelques minutes la toute
+    première fois ; les lancements suivants sont quasi instantanés (cache de démarrage).
+  - Seuls les jeux 1 (La Chaîne des carrières) et 2 (Relie les joueurs) sont proposés sur la page d'accueil. Le
+    jeu 3 (Parcours mystère) est déjà écrit et testé, mais volontairement mis de côté pour cette version : voir
+    « RÉACTIVER LE JEU 3 » plus bas pour le remettre d'un coup, sans rien recopier.
+
+ARBORESCENCE EXACTE (UN SEUL dossier "Mercatrace", tous les fichiers côte à côte ; seul .github est un sous-dossier)
+------------------------------------------------------------------------------------------------------------------
+
+Mercatrace/
+|-- accueil.py                         * LE SEUL FICHIER À LANCER POUR JOUER (page d'accueil, 1 clic)
+|
+|-- JEU 1 : La Chaîne des carrières (actif)
+|   |-- mercatrace.py                    interface (peut aussi se lancer seule)
+|   `-- moteur_jeu.py                    règles
+|-- JEU 2 : Relie les joueurs (actif)
+|   |-- liaison.py                       interface
+|   `-- moteur_liaison.py                règles
+|-- JEU 3 : Parcours mystère (écrit, testé, mis de côté : voir plus bas pour le réactiver)
+|   |-- parcours.py                      interface
+|   `-- moteur_parcours.py               règles
+|-- base_jeu.py                          menu, passage et résultats communs aux nouveaux jeux (utilisé par le jeu 3)
+|
+|-- COMMUN À TOUS LES JEUX
+|   |-- donnees.py                       base de données, recherche, fusions de clubs, équipes de jeunes
+|   |-- alias_clubs.json                 variantes de noms de clubs (base libre openfootball/clubs) : Man Utd = Manchester United
+|   |-- joueurs_brut.json                LA BASE DE JOUEURS (construite automatiquement par accueil.py si absente)
+|   |-- fusions_clubs.json               TES décisions de fusion ou de refus de clubs (éditable)
+|   `-- transferts_recents.json          TES transferts récents saisis à la main (éditable)
+|
+|-- PRÉPARATION / MISE À JOUR DE LA BASE (facultatif : accueil.py s'en charge tout seul la première fois)
+|   |-- telecharger_transfermarkt.py     construit joueurs_brut.json (lançable seul pour forcer une mise à jour)
+|   |-- rapport_clubs.py                 doublons de clubs prouvés (rarement nécessaire : donnees.py le fait déjà
+|   |                                     tout seul au chargement, voir "AUCUNE ERREUR DE CLUB" plus bas)
+|   |-- importer_transferts_wikipedia.py (facultatif) transferts de l'été, par championnat
+|   |-- controle_doublons.py             contrôle final : doublons, équipes de jeunes, noms irréguliers (8 parties)
+|   `-- verifier_joueurs.py              carrières, bilan 2026, transferts introuvables
+|
+|-- UTILISÉS PAR LA PRÉPARATION (ne pas lancer)
+|   |-- completer_carrieres.py, mise_a_jour_wikidata.py, collecte_wikidata.py
+|
+|-- RÉPARATION D'UNE BASE EXISTANTE (voir "LA CAUSE PRINCIPALE DES DOUBLONS" plus bas)
+|   `-- corriger_ids_clubs.py            à lancer UNE FOIS si ta base date d'avant cette version
+|
+|-- DIAGNOSTIC ET TESTS (facultatifs)
+|   |-- tests_donnees.py                 tests automatiques des règles sur les clubs (95 vérifications)
+|   |-- diagnostic_club.py               explique pourquoi un club apparaît plusieurs fois (tape son nom)
+|   |-- extrait_clubs.py                 écrit extrait_clubs.txt : les clubs les plus peuplés avec toutes leurs écritures
+|   |-- diagnostic_joueur.py             compare Transfermarkt brut et Wikidata pour un joueur
+|   |-- interface_joueurs.py             petite fenêtre de recherche pour tester la base
+|   `-- construire_alias_clubs.py        met à jour alias_clubs.json (Internet) ; déjà fourni, rarement utile
+|
+|-- LISEZMOI.txt                         ce fichier
+`-- .github/workflows/mise_a_jour.yml    (facultatif) robot GitHub qui reconstruit la base chaque nuit
+
+CRÉÉS TOUT SEULS DANS CE DOSSIER (rien à y mettre ; tu peux les supprimer, ils se refont)
+joueurs_brut.json, players.csv.gz, transfers.csv.gz (téléchargés), cache_index.pickle (cache de démarrage),
+fusions_auto.json, fusions_jeunes_proposees.json, transferts_importes.json, rapport_clubs.txt, controle_doublons.txt,
+extrait_clubs.txt, joueurs_brut.avant_correction.json (copie de sécurité de corriger_ids_clubs.py), __pycache__/
+
+FICHIERS MINIMUM POUR JOUER (jeux 1 et 2 seulement)
+accueil.py, mercatrace.py, moteur_jeu.py, liaison.py, moteur_liaison.py, donnees.py, alias_clubs.json,
+telecharger_transfermarkt.py (+ complement_carrieres.py et mise_a_jour_wikidata.py pour la construction automatique)
++ joueurs_brut.json (sinon accueil.py le construit tout seul au premier lancement, voir internet requis plus bas)
+
+INSTALLATION
+1. Copie le contenu de ce dossier dans ton dossier de travail. NE REMPLACE PAS fusions_clubs.json ni transferts_recents.json
+   si tu les as modifiés, ni joueurs_brut.json s'il existe déjà et te convient. Supprime les anciens appli_carrieres.py
+   et test_wikidata_carrieres.py, qui ne servent plus.
+2. Si ta base (joueurs_brut.json) a été construite AVANT cette version : lance une fois corriger_ids_clubs.py (voir
+   "LA CAUSE PRINCIPALE DES DOUBLONS" ci-dessous). Si tu pars de zéro, saute cette étape.
+3. Ouvre accueil.py, bouton vert. Un clic suffit : s'il n'y a pas de joueurs_brut.json, il est construit tout seul
+   (Internet nécessaire la première fois). La page affiche en bas la version de donnees.py : vérifie qu'elle
+   correspond à la dernière (2026-12-16-f).
+
+AU QUOTIDIEN : accueil.py seulement. Chaque jeu a un bouton « Retour à l'accueil ».
+
+LA CAUSE PRINCIPALE DES DOUBLONS DE CLUBS, ET SA RÉPARATION
+------------------------------------------------------------
+En cherchant une source fiable plutôt que de deviner cas par cas, la vraie cause des doublons massifs a été trouvée :
+les scripts qui complètent les carrières avec Wikidata (completer_carrieres.py, mise_a_jour_wikidata.py,
+collecte_wikidata.py) interrogeaient la MAUVAISE propriété Wikidata pour retrouver le numéro Transfermarkt d'un
+club (P2450 au lieu de P7223, la vraie propriété "Transfermarkt team ID"). Résultat : un club vu par Wikidata ne
+correspondait JAMAIS à son équivalent Transfermarkt, et restait un club à part ("wd:Q9616" en double de "631").
+C'est la cause structurelle de "il y a un doublon sur presque tous les clubs" : aucune règle de nom, aussi fine
+soit-elle, ne pouvait la corriger, puisque le problème ne portait pas sur les noms mais sur les identifiants.
+Les trois scripts utilisent maintenant P7223 : une base reconstruite depuis zéro (telecharger_transfermarkt.py)
+n'a plus ce problème. Pour une base déjà construite avant cette version, pas besoin de tout retélécharger :
+lance une fois corriger_ids_clubs.py (Internet nécessaire) ; il garde une copie de sécurité
+(joueurs_brut.avant_correction.json) avant de corriger les identifiants en place.
+
+AUCUNE ERREUR DE CLUB : CE QUI EST VÉRIFIÉ AUTOMATIQUEMENT, SANS RIEN LANCER À LA MAIN
+----------------------------------------------------------------------------------------
+À CHAQUE chargement de la base (donc à chaque lancement d'accueil.py), dans cet ordre, et TOUJOURS avec preuve par
+les joueurs avant de fusionner quoi que ce soit (jamais sur la seule ressemblance des noms) :
+  1. nettoyage du nom (FC devant/derrière, points, majuscules, entités HTML, formes juridiques, sigles PSG/BVB/HSV...) ;
+  2. équipes de jeunes et réserves (U15-U23, Youth, Castilla, Jong, II, B, C, 2...) rattachées au club principal ;
+  3. clubs sans numéro Transfermarkt (venus de Wikidata) identifiés par les séjours de joueurs qu'ils partagent
+     avec un club Transfermarkt (identifier_clubs_par_joueurs) ;
+  4. noms courts et mentions (Newcastle = Newcastle United, Arsenal = AFC Arsenal) rapprochés avec preuve
+     (rapprocher_noms_courts) ;
+  5. DERNIER RECOURS, nouveau dans cette version : deux clubs à l'écriture très proche qu'AUCUNE règle de nom ne
+     reliait (une translittération non prévue, par exemple) sont rapprochés seulement s'ils ont, en plus, assez de
+     séjours de joueurs identiques (fusionner_orthographe_proche). Testé sur 15 000 noms de clubs purement
+     aléatoires (donc sans aucun rapport entre eux) : zéro fusion à tort.
+  6. noms courts réellement ambigus (Inter Milan ou Inter Miami) départagés JOUEUR PAR JOUEUR par ses propres clubs,
+     la date, ou la taille du club.
+Plus besoin de lancer rapport_clubs.py pour que ces fusions s'appliquent : elles font partie du chargement normal.
+rapport_clubs.py reste utile pour un AUTRE usage : proposer des fusions qui demandent ton avis (B2 : ressemblance
+sans preuve suffisante). controle_doublons.py (8 parties) montre ce qui reste à trancher à la main, le moins sûr
+en premier (partie 8 : orthographe proche) :
+1. lance controle_doublons.py ;
+2. relis controle_doublons.txt, parties 1, 3, 5, 6, 7 et 8 (celles qui restent, après tout ce qui précède) ;
+3. corrige à la main dans fusions_clubs.json : {"écriture à retirer": "écriture à garder"} fusionne ; {"Nom": "Nom"} refuse.
+
+RÉACTIVER LE JEU 3 (Parcours mystère)
+Dans accueil.py, tout en haut : mets JEU_PARCOURS_ACTIF = True. Rien d'autre à faire : le fichier parcours.py est
+déjà dans ce dossier et le bouton réapparaît sur la page d'accueil au prochain lancement.
+
+AJOUTER UN TRANSFERT À LA MAIN (transferts_recents.json)
+[{"joueur": "Rodri", "club": "FC Barcelona", "annee": 2026}] ; champ facultatif "naissance": "1996".
+
+AJOUTER UN JEU
+Écrire son interface (sur le modèle de parcours.py, qui hérite de base_jeu.py) et son moteur, puis ajouter une ligne dans
+self.jeux de accueil.py. Tous les jeux partagent donnees.py et joueurs_brut.json.
+
+MERCATRACE.EXE : TOUT LANCER EN UN DOUBLE-CLIC, PREMIER LANCEMENT RAPIDE (recommandé)
+-------------------------------------------------------------------------------------
+Le robot GitHub (.github/workflows/mise_a_jour.yml) travaille chaque nuit sur une machine Windows de GitHub :
+il construit la base complète (Wikidata compris), l'index du jeu (fusions de clubs, équipes de jeunes...) et
+fabrique Mercatrace.exe, puis publie le tout dans la « release » data de ton dépôt.
+Au premier lancement, le .exe télécharge la base ET l'index déjà prêts (environ 30 secondes à 1 minute selon ta
+connexion) : rien n'est construit sur ton PC. Ensuite, il s'ouvre en quelques secondes et récupère tout seul la
+nouvelle base quand le robot en a publié une.
+
+Mise en place (une seule fois) :
+1. Sur github.com, crée un dépôt PUBLIC (ex. mercatrace).
+2. Envoie-y le contenu de ce dossier (Add file > Upload files), dossier .github compris. N'envoie PAS les fichiers
+   créés tout seuls (joueurs_brut.json, *.csv.gz, cache_index.pickle, rapports .txt).
+3. Onglet Actions > "Mise à jour des données" > Run workflow. Attends la coche verte (20 à 45 minutes).
+   Rien à modifier dans donnees.py : le robot y écrit lui-même l'adresse de ton dépôt.
+4. Page d'accueil du dépôt > Releases (à droite) > Mercatrace > télécharge Mercatrace.exe.
+5. Range Mercatrace.exe où tu veux (ex. un dossier Mercatrace sur le Bureau) et double-clique dessus.
+   - Windows peut afficher « Windows a protégé votre ordinateur » (programme non signé) :
+     clique sur « Informations complémentaires » puis « Exécuter quand même ».
+   - Les données sont rangées dans le dossier Mercatrace_donnees, créé à côté du .exe. Tes fichiers modifiables
+     (fusions_clubs.json, transferts_recents.json) s'y trouvent ; si tu les modifies, l'index est refait sur ton PC
+     au lancement suivant (environ 1 minute, une seule fois).
+6. Si tu modifies le code (fichiers .py) dans le dépôt GitHub, relance le robot puis retélécharge Mercatrace.exe.
+
+Sans GitHub, accueil.py (Thonny) fonctionne toujours : il construit alors la base sur ton PC (10 à 30 minutes la
+première fois).
+
+POINTS À CONNAÎTRE
+- Un clic classique (bouton vert sur accueil.py) suffit toujours. La construction automatique de joueurs_brut.json
+  a besoin d'Internet ; sans connexion, un message clair l'indique au lieu de planter, et les boutons des jeux
+  restent simplement inactifs jusqu'à la connexion suivante.
+- La base ne garde que l'année d'arrivée dans un club (pas le mois).
+- Équipes de jeunes et réserves : rattachées au club principal quand c'est très sûr, sinon retirées des jeux et listées
+  dans controle_doublons.txt (partie 5) pour être rattachées à la main.
+- Noms courts et mentions (Newcastle = Newcastle United, Arsenal = AFC Arsenal) : fusionnés seulement si assez de joueurs
+  ont le même séjour dans les deux clubs ; les vrais clubs différents (Wimbledon, AFC Wimbledon) restent séparés.
