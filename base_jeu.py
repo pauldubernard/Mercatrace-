@@ -308,7 +308,11 @@ class JeuBase:
         # Boutons en bas (empilés en premier pour rester visibles)
         bas = tk.Frame(self.cadre_resultats, bg=fond)
         bas.pack(side="bottom", pady=(8, 22))
-        self.bouton(bas, self.LIBELLE_SUIVANT, lambda: self.manche_suivante(), 230).pack(side="left", padx=6)
+        # Barre gardée en mémoire : un jeu peut y ajouter ses propres boutons (ex. « Terminer la partie » de Trait d'union)
+        self.bas_resultats = bas
+        # Bouton principal gardé en mémoire : un jeu peut changer son texte (ex. « Nouvelle partie » en fin de partie)
+        self.b_suivant = self.bouton(bas, self.LIBELLE_SUIVANT, lambda: self.manche_suivante(), 230)
+        self.b_suivant.pack(side="left", padx=6)
         self.bouton(bas, "Menu du jeu", self.afficher_menu, 170, principal=False).pack(side="left", padx=6)
         self.bouton(bas, "Retour à l'accueil", self.sortir_vers_accueil, 220, principal=False).pack(side="left", padx=6)
         # Carte crème avec le détail

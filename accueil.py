@@ -8,10 +8,9 @@ seul au premier lancement si elle n'existe pas encore (voir bootstrap_donnees ci
   2. affiche un bouton par jeu de la liste JEUX ;
   3. ouvre le jeu choisi dans la même fenêtre ; le menu de chaque jeu a un bouton « Retour à l'accueil ».
 
-Version jouable demandée : SEULS les deux premiers jeux (« La Chaîne des carrières » et « Relie les joueurs »)
-sont proposés ici. Le troisième jeu, « Parcours mystère », est déjà construit et testé (parcours.py,
-moteur_parcours.py, base_jeu.py) mais volontairement MIS DE CÔTÉ pour cette version : voir JEU_PARCOURS_ACTIF
-ci-dessous pour le remettre d'un coup (aucun fichier à supprimer, aucun autre changement nécessaire).
+Quatre jeux sont proposés : « La Chaîne des carrières », « Relie les joueurs », « Parcours mystère » et
+« Trait d'union ». Les deux derniers peuvent être masqués sans rien supprimer : voir JEU_PARCOURS_ACTIF et
+JEU_TRAIT_UNION_ACTIF ci-dessous (False = bouton masqué, True = bouton affiché).
 """
 
 # --- Importations -------------------------------------------------------------------
@@ -28,9 +27,12 @@ import liaison  # Jeu « Relie les joueurs »
 import telecharger_transfermarkt  # Construction automatique de joueurs_brut.json s'il n'existe pas encore (un clic)
 
 # Mettre à True pour réactiver le troisième jeu « Parcours mystère » (déjà construit, juste mis de côté ici)
-JEU_PARCOURS_ACTIF = False
+JEU_PARCOURS_ACTIF = True  # Affiche le bouton « Parcours mystère » (False pour le masquer)
+JEU_TRAIT_UNION_ACTIF = True  # Affiche le bouton « Trait d'union » (False pour le masquer)
 if JEU_PARCOURS_ACTIF:
     import parcours  # Jeu « Parcours mystère »
+if JEU_TRAIT_UNION_ACTIF:
+    import trait_union  # Jeu « Trait d'union »
 
 # --- Réglages -----------------------------------------------------------------------
 
@@ -62,6 +64,7 @@ class Accueil:
         self.jeu_chaine = None  # « La Chaîne des carrières »
         self.jeu_liaison = None  # « Relie les joueurs »
         self.jeu_parcours = None  # « Parcours mystère » (créé seulement si JEU_PARCOURS_ACTIF)
+        self.jeu_trait_union = None  # « Trait d'union » (créé seulement si JEU_TRAIT_UNION_ACTIF)
         # Liste des jeux : un bouton par ligne. Pour ajouter un jeu : {"nom": ..., "description": ..., "ouvrir": fonction}
         self.jeux = [{"nom": "La Chaîne des carrières",
                       "description": "Un joueur, un club, un joueur… Chacun donne la suite : une erreur et c'est l'élimination.",
@@ -69,12 +72,17 @@ class Accueil:
                      {"nom": liaison.NOM_JEU,
                       "description": "Deux joueurs célèbres : relie-les par des clubs et des joueurs. La liaison la plus courte gagne.",
                       "ouvrir": self.ouvrir_liaison}]
-        # Troisième jeu mis de côté pour cette version (voir JEU_PARCOURS_ACTIF en haut du fichier)
+        # Troisième et quatrième jeux : affichés seulement si leur drapeau est activé (voir en haut du fichier)
         if JEU_PARCOURS_ACTIF:
             self.jeux.append({"nom": parcours.Parcours.NOM_JEU,
                               "description": "Un joueur célèbre est caché : sa carrière se dévoile club par club. "
                                              "Devine-le avec le moins d'indices.",
                               "ouvrir": self.ouvrir_parcours})
+        if JEU_TRAIT_UNION_ACTIF:
+            self.jeux.append({"nom": trait_union.NOM_JEU,
+                              "description": "Des clubs sont fixés : cite un joueur passé par TOUS ces clubs. "
+                                             "Plus il y a de clubs, plus ça rapporte.",
+                              "ouvrir": self.ouvrir_trait_union})
         self.boutons_jeux = []  # Boutons créés (activés quand les données sont prêtes)
         self.donnees_ok = False  # Vrai quand la base est chargée
         # Construction de la page, puis chargement des données juste après l'ouverture de la fenêtre
@@ -226,13 +234,20 @@ class Accueil:
         self.jeu_liaison.afficher_menu()
 
     def ouvrir_parcours(self):
-        """Bouton « Parcours mystère » : cache l'accueil et affiche le menu du jeu (mis de côté dans cette version :
-        voir JEU_PARCOURS_ACTIF en haut du fichier ; cette méthode n'est appelée que si ce drapeau est activé)."""
+        """Bouton « Parcours mystère » : cache l'accueil et affiche le menu du jeu (seulement si JEU_PARCOURS_ACTIF)."""
         # Le jeu est créé à la première ouverture, dans la même fenêtre, avec la base déjà chargée
         if self.jeu_parcours is None:
             self.jeu_parcours = parcours.Parcours(self.racine, self.afficher_accueil)
         self.cadre.pack_forget()
         self.jeu_parcours.afficher_menu()
+
+    def ouvrir_trait_union(self):
+        """Bouton « Trait d'union » : cache l'accueil et affiche le menu du jeu (seulement si JEU_TRAIT_UNION_ACTIF)."""
+        # Le jeu est créé à la première ouverture, dans la même fenêtre, avec la base déjà chargée
+        if self.jeu_trait_union is None:
+            self.jeu_trait_union = trait_union.TraitUnion(self.racine, self.afficher_accueil)
+        self.cadre.pack_forget()
+        self.jeu_trait_union.afficher_menu()
 
     def afficher_accueil(self):
         """Retour à la page d'accueil (appelé par le bouton « Retour à l'accueil » du jeu)."""
