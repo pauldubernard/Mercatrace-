@@ -1,0 +1,121 @@
+# Robot GitHub Actions : chaque nuit, sur une machine Windows fournie gratuitement par GitHub, il
+#   1. construit la base complète (Transfermarkt + Wikidata) : joueurs_brut.json ;
+#   2. construit l'index du jeu (fusions de clubs, équipes de jeunes...) : cache_index.pickle ;
+#   3. fabrique Mercatrace.exe (avec PyInstaller) ;
+#   4. publie le tout dans une "release" nommée "data" : Mercatrace.exe, joueurs.json.gz,
+#      cache_index.pickle.gz et version.txt.
+# Le .exe télécharge la base ET l'index déjà prêts : même au premier lancement, aucune construction sur ton PC.
+
+# Nom affiché dans l'onglet Actions de GitHub
+name: Mise à jour des données
+
+# Déclencheurs du robot
+on:
+  # Chaque nuit à 03h17 (heure UTC) ; heure volontairement "bizarre" pour éviter les embouteillages de GitHub
+  schedule:
+    - cron: "17 3 * * *"
+  # Bouton "Run workflow" pour le lancer à la main (indispensable la première fois)
+  workflow_dispatch:
+
+# Droits du robot : il doit pouvoir créer une release et y déposer des fichiers
+permissions:
+  contents: write
+
+jobs:
+  construire:
+    # Machine virtuelle Windows : nécessaire pour fabriquer un .exe Windows
+    runs-on: windows-latest
+    # Arrêt automatique au bout de deux heures si quelque chose se bloque
+    timeout-minutes: 120
+    # Toutes les commandes ci-dessous sont lancées avec bash (fourni par Git pour Windows sur la machine)
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # 1. Récupère les fichiers du dépôt (nos scripts Python)
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      # 2. Installe Python (même version pour construire l'index et pour le .exe)
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 3. Écrit l'adresse de CE dépôt dans donnees.py (remplace TON_PSEUDO/TON_DEPOT) :
+      #    le .exe saura tout seul où télécharger ses mises à jour, tu n'as rien à modifier.
+      - name: Configurer l'adresse des données
+        env:
+          DEPOT: ${{ github.repository }}
+        run: |
+          python -c "
+          import os
+          texte = open('donnees.py', encoding='utf-8').read()
+          texte = texte.replace('TON_PSEUDO/TON_DEPOT', os.environ['DEPOT'])
+          open('donnees.py', 'w', encoding='utf-8').write(texte)
+          print('Adresse des données :', os.environ['DEPOT'])
+          "
+
+      # 4. Téléchargement Transfermarkt + complément Wikidata (produit joueurs_brut.json)
+      - name: Construire la base
+        run: python telecharger_transfermarkt.py
+
+      # 5. Garde-fou : si la base est anormalement petite, on arrête tout.
+      #    La release précédente reste alors en ligne, intacte.
+      - name: Vérifier la base
+        run: |
+          python -c "
+          import json
+          base = json.load(open('joueurs_brut.json', encoding='utf-8'))
+          n = len(base['joueurs'])
+          print(n, 'joueurs')
+          assert n > 10000, 'Base trop petite : publication annulée'
+          "
+
+      # 6. Construit l'index du jeu exactement comme le ferait le jeu sur ton PC (écrit cache_index.pickle)
+      - name: Construire l'index du jeu
+        run: |
+          python -c "
+          import sys
+          import donnees as d
+          sys.exit(0 if d.charger_fichier() else 1)
+          "
+
+      # 7. Compresse les deux fichiers et calcule la version (empreinte de la base et du code) :
+      #    si rien n'a changé, la version ne change pas et le jeu ne retélécharge rien.
+      - name: Compresser et versionner
+        run: |
+          python -c "
+          import gzip, hashlib, shutil
+          for source, cible in (('joueurs_brut.json', 'joueurs.json.gz'), ('cache_index.pickle', 'cache_index.pickle.gz')):
+              with open(source, 'rb') as f, gzip.open(cible, 'wb', compresslevel=9) as g:
+                  shutil.copyfileobj(f, g)
+          empreinte = hashlib.sha256()
+          for nom in ('joueurs_brut.json', 'donnees.py'):
+              empreinte.update(open(nom, 'rb').read())
+          open('version.txt', 'w').write(empreinte.hexdigest())
+          "
+
+      # 8. Fabrique Mercatrace.exe : un seul fichier, sans fenêtre de console.
+      #    Les fichiers de ressources sont inclus dedans (donnees.py sert à vérifier que l'index téléchargé
+      #    correspond bien au code du jeu).
+      - name: Fabriquer Mercatrace.exe
+        run: |
+          python -m pip install pyinstaller
+          python -m PyInstaller --onefile --windowed --name Mercatrace \
+            --add-data "alias_clubs.json;." \
+            --add-data "fusions_clubs.json;." \
+            --add-data "transferts_recents.json;." \
+            --add-data "donnees.py;." \
+            accueil.py
+
+      # 9. Publie les fichiers dans la release "data" (créée si elle n'existe pas, fichiers remplacés sinon).
+      #    version.txt est envoyé EN DERNIER : un jeu qui vérifie pendant l'envoi ne voit la nouvelle version
+      #    qu'une fois tous les autres fichiers en ligne.
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data > /dev/null 2>&1 || gh release create data --title "Mercatrace" --notes "Télécharge Mercatrace.exe ci-dessous. Les données sont mises à jour automatiquement chaque nuit."
+          gh release upload data dist/Mercatrace.exe joueurs.json.gz cache_index.pickle.gz --clobber
+          gh release upload data version.txt --clobber
