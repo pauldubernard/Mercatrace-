@@ -141,6 +141,35 @@ def nombre(texte):
         return 0
 
 
+# Championnats dont les clubs sont « faciles » (niveau Facile de Parcours mystère) : 1re division des 5 grands
+# championnats (Angleterre, Espagne, Italie, Allemagne, France) et du Portugal, d'après les codes de Transfermarkt
+COMPETITIONS_FACILES = {"GB1", "ES1", "IT1", "L1", "FR1", "PO1"}
+
+
+# Un club n'est « de 1re division » que s'il a au moins ce nombre de joueurs ACTIFS dans le fichier : les clubs descendus ou
+# montés récemment gardent quelques joueurs avec une ancienne fiche (1 à 10 joueurs), les vrais clubs de 1re division en ont 25 à 40
+MIN_JOUEURS_ACTIFS = 12
+
+
+def clubs_premiere_division(lignes_joueurs):
+    """Identifiants des clubs actuellement en 1re division des 5 grands championnats ou du Portugal.
+
+    Chaque joueur du fichier indique son club actuel (current_club_id) et le championnat de ce club
+    (current_club_domestic_competition_id). Pour ne pas compter les clubs d'anciennes saisons (Carpi, Ajaccio...),
+    seuls les joueurs de la saison la plus récente (last_season) sont pris, et un club doit en avoir au moins
+    MIN_JOUEURS_ACTIFS : on obtient exactement 20 clubs en Angleterre, Espagne et Italie, 18 en Allemagne, France, Portugal."""
+    # Saison la plus récente du fichier (comparaison de textes "2025" : suffisante pour des années à 4 chiffres)
+    recente = max((l.get("last_season") or "" for l in lignes_joueurs), default="")
+    # Nombre de joueurs actifs de chaque club d'un championnat « facile »
+    actifs = {}
+    for l in lignes_joueurs:
+        club = l.get("current_club_id")
+        if club and (l.get("last_season") or "") == recente and (l.get("current_club_domestic_competition_id") or "") in COMPETITIONS_FACILES:
+            actifs[club] = actifs.get(club, 0) + 1
+    # Liste triée : le fichier produit est toujours identique pour les mêmes données
+    return sorted((club for club, n in actifs.items() if n >= MIN_JOUEURS_ACTIFS), key=lambda x: (len(x), x))
+
+
 def construire_base(lignes_joueurs, lignes_transferts):
     """Construit {"clubs": {...}, "joueurs": {...}} à partir des deux tableaux."""
     # Dictionnaire des clubs : identifiant -> nom
@@ -208,8 +237,8 @@ def construire_base(lignes_joueurs, lignes_transferts):
 
     # Les joueurs sans aucun club sont conservés pour l'instant : le complément Wikidata peut encore leur en
     # donner (ceux qui restent vides sont retirés juste avant l'écriture du fichier, dans main)
-    # Renvoie la base complète
-    return {"clubs": clubs, "joueurs": joueurs}
+    # Renvoie la base complète ("premiere_division" : clubs faciles, lus par donnees.py)
+    return {"clubs": clubs, "joueurs": joueurs, "premiere_division": clubs_premiere_division(lignes_joueurs)}
 
 
 # --- Programme principal ------------------------------------------------------------

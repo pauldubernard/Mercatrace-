@@ -20,6 +20,10 @@ import moteur_liaison as liaison  # On y reprend la liste des joueurs les plus c
 # Niveaux : nombre de joueurs célèbres parmi lesquels le joueur mystère est tiré (les plus cotés)
 NIVEAUX = {"Facile": 300, "Moyen": 1000, "Difficile": 3000}
 
+# Niveau Facile : seuls les clubs de 1re division des 5 grands championnats et du Portugal sont montrés en indices
+# (les autres clubs sont trop difficiles à reconnaître) ; il en faut au moins MIN_LIGNES pour que l'énigme ait un sens
+NIVEAU_CLUBS_FACILES = "Facile"
+
 # Un joueur mystère doit avoir au moins ce nombre de lignes de carrière (sinon il n'y aurait presque pas d'indices)
 MIN_LIGNES = 3
 
@@ -30,9 +34,20 @@ def texte_ligne(ligne):
     return f"{debut or '?'} - {fin or '…'} : {nom}"
 
 
-def construire_indices(qid):
+def lignes_du_niveau(qid, niveau="Moyen"):
+    """Lignes de carrière montrées comme indices : toutes, sauf au niveau Facile où seuls les clubs « faciles » restent.
+
+    Si la base ne connaît aucun club facile (ancien fichier de données), rien n'est filtré."""
+    lignes = d.carriere_affichee(qid, avec_cle=True)
+    if niveau == NIVEAU_CLUBS_FACILES and d.CLES_FACILES:
+        lignes = [ligne for ligne in lignes if ligne[3] in d.CLES_FACILES]
+    # On enlève la clé : texte_ligne attend (début, fin, nom)
+    return [ligne[:3] for ligne in lignes]
+
+
+def construire_indices(qid, niveau="Moyen"):
     """Liste des indices d'un joueur, dans l'ordre où ils seront dévoilés : ses clubs, puis son année de naissance."""
-    indices = [texte_ligne(ligne) for ligne in d.carriere_affichee(qid)]
+    indices = [texte_ligne(ligne) for ligne in lignes_du_niveau(qid, niveau)]
     naissance = d.JOUEURS[qid].get("naissance") or ""
     # Dernier indice : l'année de naissance, si la base la connaît
     if naissance[:4].isdigit():
@@ -44,7 +59,7 @@ def tirer_joueur(niveau="Moyen", hasard=random):
     """Tire le joueur mystère parmi les joueurs célèbres du niveau ; lève ValueError si aucun ne convient."""
     celebres = liaison.joueurs_celebres(NIVEAUX[niveau])
     # Seuls ceux dont la carrière a assez de lignes donnent une énigme intéressante
-    candidats = [qid for qid in celebres if len(d.carriere_affichee(qid)) >= MIN_LIGNES]
+    candidats = [qid for qid in celebres if len(lignes_du_niveau(qid, niveau)) >= MIN_LIGNES]
     if not candidats:
         raise ValueError("Aucun joueur célèbre n'a assez de clubs dans la base pour ce niveau.")
     return hasard.choice(candidats)
@@ -53,11 +68,12 @@ def tirer_joueur(niveau="Moyen", hasard=random):
 class Manche:
     """Une manche : le même joueur mystère pour tous les participants, chacun cherche à son tour."""
 
-    def __init__(self, participants, mystere):
-        """participants : liste de dictionnaires {"nom": ..., "couleur": ...} ; mystere : identifiant du joueur caché."""
+    def __init__(self, participants, mystere, niveau="Moyen"):
+        """participants : liste de dictionnaires {"nom": ..., "couleur": ...} ; mystere : identifiant du joueur caché ;
+        niveau : "Facile", "Moyen" ou "Difficile" (au niveau Facile, seuls les clubs de 1re division sont montrés)."""
         self.participants = participants  # Participants dans l'ordre de passage
         self.mystere = mystere  # Identifiant du joueur caché
-        self.indices = construire_indices(mystere)  # Tous les indices, dans l'ordre
+        self.indices = construire_indices(mystere, niveau)  # Tous les indices, dans l'ordre
         n = len(participants)
         self.reveles = [1] * n  # Nombre d'indices dévoilés pour chaque participant (le premier l'est d'office)
         self.reussis = [False] * n  # Vrai quand le participant a trouvé le joueur

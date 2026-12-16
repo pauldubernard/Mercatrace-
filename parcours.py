@@ -106,7 +106,7 @@ class Parcours(JeuBase):
             self.afficher_ecran(self.menu)
             self.label_erreur.config(text=str(erreur))
             return
-        self.manche = Manche(self.participants, mystere)
+        self.manche = Manche(self.participants, mystere, self.niveau)
         self.numero += 1
         self.demarrer_tour()
 

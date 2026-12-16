@@ -159,7 +159,7 @@ MOTIF_FINAL_TEXTE = re.compile(r"(?:[\s-]+|(?<=\.)\s*)(?:(?:II|III|IV|B|C|2|3|Yo
                                re.IGNORECASE)
 
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-17-a"
+VERSION_DONNEES = "2026-12-17-b"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -225,6 +225,8 @@ PROGRES = {"texte": ""}  # Étape en cours du chargement (affichée par l'interf
 RESUME_NOMS_COURTS = {"reaffectes": 0, "restants": {}, "candidats": {}}
 # Équipes de jeunes ou réserves qu'on n'a pas pu rattacher à un club principal : retirées des jeux ("plus de clubs
 # jeunes") ; clé de l'équipe -> nombre de joueurs concernés (listées par controle_doublons.py pour décision à la main)
+PREMIERE_DIVISION = set()  # Identifiants des clubs de 1re division (5 grands championnats + Portugal), lus dans joueurs_brut.json
+CLES_FACILES = set()  # Clés finales de ces clubs (après fusions) : clubs « faciles » du niveau Facile de Parcours mystère
 JEUNES_MASQUES = {}
 # Bilan du rattachement forcé : nombre d'équipes rattachées, et le détail (équipe, club mère, joueurs en commun, raison)
 RESUME_JEUNES_FORCES = {"rattaches": 0, "details": []}
@@ -935,7 +937,7 @@ def _conteneurs_cache():
             ("CLE_PAR_ID", CLE_PAR_ID), ("RESUME_NOMS_COURTS", RESUME_NOMS_COURTS),
             ("RESUME_IDENTIFICATION", RESUME_IDENTIFICATION), ("JEUNES_MASQUES", JEUNES_MASQUES),
             ("RESUME_RACCOURCIS", RESUME_RACCOURCIS), ("RESUME_ORTHOGRAPHE", RESUME_ORTHOGRAPHE),
-            ("RESUME_JEUNES_FORCES", RESUME_JEUNES_FORCES)]
+            ("RESUME_JEUNES_FORCES", RESUME_JEUNES_FORCES), ("CLES_FACILES", CLES_FACILES)]
 
 
 def _charger_cache(empreinte):
@@ -997,6 +999,9 @@ def charger_fichier(fichier=FICHIER_DONNEES):
     CLUBS.clear()
     JOUEURS.update(base["joueurs"])
     CLUBS.update(base["clubs"])
+    # Clubs de 1re division (absent des anciens fichiers : alors aucun club n'est « facile » et le niveau Facile ne filtre rien)
+    PREMIERE_DIVISION.clear()
+    PREMIERE_DIVISION.update(str(x) for x in base.get("premiere_division", []))
     # Fusions de clubs validées à la main (facultatif)
     PROGRES["texte"] = "Fusions de clubs et transferts récents"
     appliquer_fusions()
@@ -1554,6 +1559,9 @@ def construire_index():
     # Mémorisée pour l'affichage des carrières (noms retenus, passages regroupés)
     CLE_PAR_ID.clear()
     CLE_PAR_ID.update(cle_par_id)
+    # Clubs « faciles » : clés finales des clubs de 1re division (une équipe de jeunes rattachée compte avec son club mère)
+    CLES_FACILES.clear()
+    CLES_FACILES.update(cle_par_id[i] for i in PREMIERE_DIVISION if cle_par_id.get(i))
 
     # --- Liens joueur <-> club dans les deux sens ; on compte aussi l'usage de chaque variante de nom
     usage_noms = {}  # clé -> {nom: nombre de passages}
@@ -1725,14 +1733,15 @@ def _meme_passage(ancien, nouveau, consecutif):
     return fin_a is not None and fin_n is not None and abs(fin_a - fin_n) <= 1
 
 
-def carriere_affichee(qid):
+def carriere_affichee(qid, avec_cle=False):
     """Carrière d'un joueur pour l'affichage : (début, fin, nom du club retenu).
 
     Les clubs fusionnés apparaissent sous un seul nom (équipes de jeunes et réserves sous le club principal) et les
     passages qui décrivent le même séjour sont regroupés en un seul :
       - passages qui se suivent dans le même club (U17, U19, équipe première) ;
       - doublons de sources différentes (mêmes années, ou années qui se chevauchent) même s'ils ne se suivent pas.
-    Un vrai retour dans un club après un passage ailleurs reste une ligne séparée."""
+    Un vrai retour dans un club après un passage ailleurs reste une ligne séparée.
+    avec_cle : si Vrai, chaque ligne a un quatrième élément, la clé du club (pour savoir s'il est dans CLES_FACILES)."""
     passages = []  # [début, fin, nom, clé]
     for club_id, debut, fin in JOUEURS[qid]["carriere"]:
         cle = CLE_PAR_ID.get(club_id)
@@ -1757,6 +1766,9 @@ def carriere_affichee(qid):
         fins = [x for x in (cible[1], passage[1]) if x is not None]
         cible[0] = min(debuts) if debuts else None
         cible[1] = max(fins) if fins else None
+    if avec_cle:
+        return [(str(debut) if debut is not None else None, str(fin) if fin is not None else None, nom, cle)
+                for debut, fin, nom, cle in lignes]
     return [(str(debut) if debut is not None else None, str(fin) if fin is not None else None, nom)
             for debut, fin, nom, _ in lignes]
 

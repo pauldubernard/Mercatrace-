@@ -33,11 +33,13 @@ def verifier(nom, condition, detail=""):
     print(("OK    " if condition else "ECHEC ") + nom + ("" if condition else f"  -> {detail}"))
 
 
-def charger(clubs, joueurs):
-    """Écrit une base de test dans le dossier temporaire et la charge (cache effacé avant)."""
+def charger(clubs, joueurs, premiere_division=()):
+    """Écrit une base de test dans le dossier temporaire et la charge (cache effacé avant).
+
+    premiere_division : identifiants des clubs de 1re division (clubs « faciles »), comme dans joueurs_brut.json."""
     chemin = os.path.join(DOSSIER, "joueurs_test.json")
     with open(chemin, "w", encoding="utf-8") as f:
-        json.dump({"clubs": clubs, "joueurs": joueurs}, f)
+        json.dump({"clubs": clubs, "joueurs": joueurs, "premiere_division": list(premiere_division)}, f)
     if os.path.exists(d.FICHIER_CACHE):
         os.remove(d.FICHIER_CACHE)
     return d.charger_fichier(chemin)
@@ -165,6 +167,30 @@ def test_rattachement_force():
     verifier("aucun club jeune/réserve ne reste jouable", not [c for c in d.JOUEURS_PAR_CLUB if d.est_equipe_jeunes_cle(c)], list(d.JOUEURS_PAR_CLUB))
 
 
+# --- 3 ter. Niveau Facile de Parcours mystère : seuls les clubs de 1re division sont montrés -----------
+
+def test_niveau_facile():
+    import moteur_parcours as mp
+    import telecharger_transfermarkt as tm
+    # Détection des clubs de 1re division : 12 joueurs actifs minimum, saison la plus récente, championnat « facile »
+    lignes = [{"player_id": f"a{i}", "current_club_id": "c1", "current_club_domestic_competition_id": "GB1", "last_season": "2025"} for i in range(13)]
+    lignes += [{"player_id": f"b{i}", "current_club_id": "c2", "current_club_domestic_competition_id": "GB1", "last_season": "2025"} for i in range(3)]   # trop peu
+    lignes += [{"player_id": f"c{i}", "current_club_id": "c3", "current_club_domestic_competition_id": "GB1", "last_season": "2018"} for i in range(20)]  # ancienne saison
+    lignes += [{"player_id": f"d{i}", "current_club_id": "c4", "current_club_domestic_competition_id": "TR1", "last_season": "2025"} for i in range(20)]  # championnat non facile
+    verifier("clubs de 1re division : seul c1 est retenu", tm.clubs_premiere_division(lignes) == ["c1"], tm.clubs_premiere_division(lignes))
+    # Le niveau Facile ne montre que les clubs faciles ; les autres niveaux montrent tout
+    clubs = {"c1": "Real Madrid", "c2": "FC Barcelona", "c3": "Chelsea FC", "c4": "Club Obscur", "c5": "Autre Inconnu"}
+    joueurs = {"p": joueur("Joueur test", [("c4", "2000", "2002"), ("c1", "2002", "2005"), ("c5", "2005", "2007"), ("c2", "2007", "2010"), ("c3", "2010", "2014")])}
+    charger(clubs, joueurs, premiere_division=["c1", "c2", "c3"])
+    facile = [ligne[2] for ligne in mp.lignes_du_niveau("p", "Facile")]
+    verifier("niveau Facile : seuls les clubs de 1re division", facile == ["Real Madrid", "FC Barcelona", "Chelsea FC"], facile)
+    verifier("niveau Moyen : tous les clubs", len(mp.lignes_du_niveau("p", "Moyen")) == 5, mp.lignes_du_niveau("p", "Moyen"))
+    verifier("niveau Facile : le premier indice est un club de 1re division", mp.construire_indices("p", "Facile")[0].endswith("Real Madrid"), mp.construire_indices("p", "Facile"))
+    # Sans liste de clubs faciles (ancien fichier), rien n'est filtré
+    charger(clubs, joueurs)
+    verifier("sans liste de clubs faciles : rien n'est filtré", len(mp.lignes_du_niveau("p", "Facile")) == 5, mp.lignes_du_niveau("p", "Facile"))
+
+
 # --- 4. Équipe de jeunes ambiguë (Manchester U19) et noms courts rapprochés par les joueurs ----------
 
 def test_ambigus_et_noms_courts():
@@ -267,7 +293,7 @@ def test_cache():
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
