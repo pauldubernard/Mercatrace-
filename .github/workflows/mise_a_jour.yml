@@ -97,7 +97,7 @@ jobs:
               with open(source, 'rb') as f, gzip.open(cible, 'wb', compresslevel=9) as g:
                   shutil.copyfileobj(f, g)
           empreinte = hashlib.sha256()
-          for nom in ('joueurs_brut.json', 'donnees.py'):
+          for nom in ('joueurs_brut.json', 'donnees.py', 'fusion_joueurs.py'):
               empreinte.update(open(nom, 'rb').read())
           open('version.txt', 'w').write(empreinte.hexdigest())
           "
@@ -111,6 +111,7 @@ jobs:
           python -m PyInstaller --onefile --windowed --name Mercatrace \
             --add-data "alias_clubs.json;." \
             --add-data "fusions_clubs.json;." \
+            --add-data "fusions_joueurs.json;." \
             --add-data "transferts_recents.json;." \
             --add-data "donnees.py;." \
             accueil.py

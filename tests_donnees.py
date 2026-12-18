@@ -23,6 +23,7 @@ d.FICHIER_FUSIONS = os.path.join(DOSSIER, "absent_fusions.json")  # Pas de fusio
 d.FICHIER_FUSIONS_AUTO = os.path.join(DOSSIER, "absent_fusions_auto.json")  # Pas de fusions automatiques
 d.FICHIER_TRANSFERTS = os.path.join(DOSSIER, "absent_transferts.json")  # Pas de transferts saisis
 d.FICHIER_TRANSFERTS_IMPORTES = os.path.join(DOSSIER, "absent_importes.json")  # Pas de transferts importés
+d.FICHIER_FUSIONS_JOUEURS = os.path.join(DOSSIER, "absent_fusions_joueurs.json")  # Pas de décisions sur les joueurs
 
 RESULTATS = []  # (nom du test, réussi ou non)
 
@@ -289,11 +290,58 @@ def test_cache():
     verifier("cache : même résultat qu'un chargement complet", avant == apres)
 
 
+# --- 8. Joueurs en double (fusion_joueurs.py) ----------------------------------------------------
+
+def test_doublons_joueurs():
+    clubs = {"1": "Right to Dream", "2": "FC Nordsjælland", "3": "AFC Ajax", "4": "West Ham United", "5": "Beşiktaş",
+             "6": "Feyenoord", "7": "Arsenal FC"}
+
+    def fiche(nom, naissance, passages, liens=1):
+        # Joueur de test avec sa propre date de naissance
+        return {"nom": nom, "naissance": naissance, "liens": liens, "carriere": [list(p) for p in passages]}
+
+    joueurs = {
+        # Kudus : fiche Transfermarkt + fiche Wikidata écrite autrement, avec Right to Dream en plus
+        "543499": fiche("Mohammed Kudus", "2000-08-02", [("2", "2018", "2020"), ("3", "2020", "2023"), ("4", "2023", None)], 50),
+        "wd:Q1": fiche("Mohamed Kudus", "2000-08-02", [("1", "2015", "2018"), ("2", "2018", "2020")], 10),
+        # Jumeaux : même nom de famille, même date, prénoms différents -> jamais fusionnés
+        "1791": fiche("Halil Altintop", "1982-12-08", [("5", "2000", "2003")]),
+        "1792": fiche("Hamit Altintop", "1982-12-08", [("5", "2000", "2003")]),
+        # Deuxième nom en plus d'un côté -> même joueur
+        "10": fiche("Ricardo Quaresma", "1983-09-26", [("5", "2010", "2012")]),
+        "wd:Q2": fiche("Ricardo Andrade Quaresma", "1983-09-26", [("3", "2005", "2006")]),
+        # Même nom mais dates différentes -> deux joueurs différents
+        "20": fiche("Jan Jansen", "1990-01-01", [("6", "2010", "2012")]),
+        "21": fiche("Jan Jansen", "1995-05-05", [("3", "2015", "2017")]),
+        # Même nom, même date, mais refusé dans tes décisions
+        "30": fiche("Paul Martin", "1999-09-09", [("7", "2018", "2020")]),
+        "31": fiche("Paul Martin", "1999-09-09", [("6", "2019", "2021")]),
+    }
+    # Tes décisions : refuser la fusion des deux Paul Martin
+    with open(d.FICHIER_FUSIONS_JOUEURS, "w", encoding="utf-8") as f:
+        json.dump({"30": "30"}, f)
+    try:
+        charger(clubs, joueurs)
+    finally:
+        os.remove(d.FICHIER_FUSIONS_JOUEURS)
+    verifier("doublons : Mohamed Kudus fusionné dans Mohammed Kudus", "wd:Q1" not in d.JOUEURS and "543499" in d.JOUEURS)
+    verifier("doublons : nom Transfermarkt gardé", d.JOUEURS["543499"]["nom"] == "Mohammed Kudus")
+    clubs_kudus = [nom for _, _, nom in d.carriere_affichee("543499")]
+    verifier("doublons : Kudus récupère Right to Dream", "Right to Dream" in clubs_kudus, clubs_kudus)
+    verifier("doublons : Nordsjælland pas en double", len(clubs_kudus) == 4, clubs_kudus)
+    verifier("doublons : jumeaux Altintop jamais fusionnés", "1791" in d.JOUEURS and "1792" in d.JOUEURS)
+    verifier("doublons : jumeaux listés à vérifier", any(p[0] == "jumeaux" for p in d.RESUME_DOUBLONS_JOUEURS["douteux"]))
+    verifier("doublons : deuxième nom en plus fusionné", "wd:Q2" not in d.JOUEURS and "10" in d.JOUEURS)
+    verifier("doublons : homonymes nés à des dates différentes gardés", "20" in d.JOUEURS and "21" in d.JOUEURS)
+    verifier("doublons : refus de fusion respecté", "30" in d.JOUEURS and "31" in d.JOUEURS)
+    verifier("doublons : recherche ne propose qu'un Kudus", len([q for q in d.chercher("kudus")]) == 1, d.chercher("kudus"))
+
+
 # --- Lancement ----------------------------------------------------------------------------------
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache, test_doublons_joueurs):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
