@@ -27,6 +27,8 @@ import unicodedata  # Suppression des accents pour comparer les noms
 import urllib.error  # Erreurs de téléchargement (pas d'internet, serveur injoignable)
 import urllib.request  # Téléchargement HTTP
 
+import fusion_joueurs  # Fusion des joueurs en double (Mohammed Kudus / Mohamed Kudus)
+
 # --- Paramètres -------------------------------------------------------------------
 
 # Chemin du fichier de données : même dossier que ce script
@@ -45,7 +47,7 @@ else:
 # Crée le dossier des données s'il n'existe pas (premier lancement du .exe)
 os.makedirs(DOSSIER, exist_ok=True)
 # Premier lancement du .exe : copie les fichiers que tu peux modifier (fusions, transferts) depuis les ressources
-for _nom in ("fusions_clubs.json", "transferts_recents.json"):
+for _nom in ("fusions_clubs.json", "fusions_joueurs.json", "transferts_recents.json"):
     if not os.path.exists(os.path.join(DOSSIER, _nom)) and os.path.exists(os.path.join(RESSOURCES, _nom)):
         shutil.copyfile(os.path.join(RESSOURCES, _nom), os.path.join(DOSSIER, _nom))
 
@@ -62,6 +64,9 @@ FICHIER_FUSIONS = os.path.join(DOSSIER, "fusions_clubs.json")
 # Fichier (facultatif) des transferts récents saisis à la main, pour les joueurs que les sources n'ont pas encore :
 # [{"joueur": "Rodri", "club": "FC Barcelona", "annee": 2026}, ...] (champ facultatif : "naissance": "1996")
 FICHIER_TRANSFERTS = os.path.join(DOSSIER, "transferts_recents.json")
+# Tes décisions sur les joueurs en double (facultatif) : {"identifiant à supprimer": "identifiant à garder"}
+# fusionne deux fiches ; {"identifiant": "identifiant"} empêche toute fusion automatique de ce joueur
+FICHIER_FUSIONS_JOUEURS = os.path.join(DOSSIER, "fusions_joueurs.json")
 
 # Fichier des transferts importés automatiquement depuis Wikipédia (écrit par importer_transferts_wikipedia.py) ;
 # il est appliqué AVANT transferts_recents.json, qui garde le dernier mot.
@@ -159,7 +164,7 @@ MOTIF_FINAL_TEXTE = re.compile(r"(?:[\s-]+|(?<=\.)\s*)(?:(?:II|III|IV|B|C|2|3|Yo
                                re.IGNORECASE)
 
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-17-b"
+VERSION_DONNEES = "2026-12-18-a"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -236,6 +241,8 @@ RESUME_IDENTIFICATION = {"fusionnes": 0, "details": []}
 RESUME_RACCOURCIS = {"fusionnes": 0, "details": []}
 # Bilan du rapprochement par orthographe proche (dernier recours) : même forme que RESUME_RACCOURCIS
 RESUME_ORTHOGRAPHE = {"fusionnes": 0, "details": []}
+# Joueurs en double fusionnés au chargement (fusion_joueurs.py) et paires douteuses laissées à ta décision
+RESUME_DOUBLONS_JOUEURS = {"fusionnes": 0, "details": [], "douteux": []}
 RESUME_TRANSFERTS = {"appliques": 0, "deja_a_jour": 0, "introuvables": [],
                      "importes_appliques": 0, "importes_deja": 0}  # Bilan des transferts saisis et importés
 
@@ -922,11 +929,13 @@ def _empreinte_entrees(fichier):
     premier lancement rapide (le cache téléchargé est utilisé directement, sans reconstruire l'index)."""
     elements = []
     for chemin in (fichier, FICHIER_FUSIONS, FICHIER_FUSIONS_AUTO, FICHIER_TRANSFERTS, FICHIER_TRANSFERTS_IMPORTES,
-                   FICHIER_ALIAS, os.path.join(RESSOURCES, "donnees.py")):
+                   FICHIER_FUSIONS_JOUEURS, FICHIER_ALIAS, os.path.join(RESSOURCES, "donnees.py")):
         elements.append((os.path.basename(chemin), _empreinte_fichier(chemin)))
     # Version des règles (utile en .exe si le code source n'est pas joint) et réglage des équipes de jeunes
     elements.append(("version", VERSION_DONNEES))
     elements.append(("jeunes", FUSIONNER_EQUIPES_JEUNES))
+    # Version des règles de fusion des joueurs en double (fusion_joueurs.py n'est pas joint au .exe)
+    elements.append(("fusion_joueurs", fusion_joueurs.VERSION_FUSION))
     return hashlib.sha1(repr(elements).encode("utf-8")).hexdigest()
 
 
@@ -937,7 +946,8 @@ def _conteneurs_cache():
             ("CLE_PAR_ID", CLE_PAR_ID), ("RESUME_NOMS_COURTS", RESUME_NOMS_COURTS),
             ("RESUME_IDENTIFICATION", RESUME_IDENTIFICATION), ("JEUNES_MASQUES", JEUNES_MASQUES),
             ("RESUME_RACCOURCIS", RESUME_RACCOURCIS), ("RESUME_ORTHOGRAPHE", RESUME_ORTHOGRAPHE),
-            ("RESUME_JEUNES_FORCES", RESUME_JEUNES_FORCES), ("CLES_FACILES", CLES_FACILES)]
+            ("RESUME_JEUNES_FORCES", RESUME_JEUNES_FORCES), ("CLES_FACILES", CLES_FACILES),
+            ("RESUME_DOUBLONS_JOUEURS", RESUME_DOUBLONS_JOUEURS)]
 
 
 def _charger_cache(empreinte):
@@ -1002,6 +1012,10 @@ def charger_fichier(fichier=FICHIER_DONNEES):
     # Clubs de 1re division (absent des anciens fichiers : alors aucun club n'est « facile » et le niveau Facile ne filtre rien)
     PREMIERE_DIVISION.clear()
     PREMIERE_DIVISION.update(str(x) for x in base.get("premiere_division", []))
+    # Joueurs en double (même date de naissance, nom très proche, ou tes décisions) : une seule fiche par joueur
+    PROGRES["texte"] = "Fusion des joueurs en double"
+    RESUME_DOUBLONS_JOUEURS.clear()
+    RESUME_DOUBLONS_JOUEURS.update(fusion_joueurs.fusionner_doublons(JOUEURS, FICHIER_FUSIONS_JOUEURS))
     # Fusions de clubs validées à la main (facultatif)
     PROGRES["texte"] = "Fusions de clubs et transferts récents"
     appliquer_fusions()

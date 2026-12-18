@@ -33,7 +33,9 @@ Mercatrace/
 |   |-- donnees.py                       base de données, recherche, fusions de clubs, équipes de jeunes
 |   |-- alias_clubs.json                 variantes de noms de clubs (base libre openfootball/clubs) : Man Utd = Manchester United
 |   |-- joueurs_brut.json                LA BASE DE JOUEURS (construite automatiquement par accueil.py si absente)
+|   |-- fusion_joueurs.py                fusion des joueurs en double (Mohammed Kudus / Mohamed Kudus)
 |   |-- fusions_clubs.json               TES décisions de fusion ou de refus de clubs (éditable)
+|   |-- fusions_joueurs.json             TES décisions de fusion ou de refus de joueurs en double (éditable)
 |   `-- transferts_recents.json          TES transferts récents saisis à la main (éditable)
 |
 |-- PRÉPARATION / MISE À JOUR DE LA BASE (facultatif : accueil.py s'en charge tout seul la première fois)
@@ -41,6 +43,7 @@ Mercatrace/
 |   |-- rapport_clubs.py                 doublons de clubs prouvés (rarement nécessaire : donnees.py le fait déjà
 |   |                                     tout seul au chargement, voir "AUCUNE ERREUR DE CLUB" plus bas)
 |   |-- importer_transferts_wikipedia.py (facultatif) transferts de l'été, par championnat
+|   |-- rapport_doublons_joueurs.py      joueurs en double : fusions faites et cas à trancher (doublons_joueurs.txt)
 |   |-- controle_doublons.py             contrôle final : doublons, équipes de jeunes, noms irréguliers (8 parties)
 |   `-- verifier_joueurs.py              carrières, bilan 2026, transferts introuvables
 |
@@ -64,7 +67,7 @@ Mercatrace/
 CRÉÉS TOUT SEULS DANS CE DOSSIER (rien à y mettre ; tu peux les supprimer, ils se refont)
 joueurs_brut.json, players.csv.gz, transfers.csv.gz (téléchargés), cache_index.pickle (cache de démarrage),
 fusions_auto.json, fusions_jeunes_proposees.json, transferts_importes.json, rapport_clubs.txt, controle_doublons.txt,
-extrait_clubs.txt, joueurs_brut.avant_correction.json (copie de sécurité de corriger_ids_clubs.py), __pycache__/
+doublons_joueurs.txt, extrait_clubs.txt, joueurs_brut.avant_correction.json (copie de sécurité de corriger_ids_clubs.py), __pycache__/
 
 FICHIERS MINIMUM POUR JOUER (jeux 1 et 2 seulement)
 accueil.py, mercatrace.py, moteur_jeu.py, liaison.py, moteur_liaison.py, donnees.py, alias_clubs.json,
@@ -152,7 +155,7 @@ Mise en place (une seule fois) :
    - Windows peut afficher « Windows a protégé votre ordinateur » (programme non signé) :
      clique sur « Informations complémentaires » puis « Exécuter quand même ».
    - Les données sont rangées dans le dossier Mercatrace_donnees, créé à côté du .exe. Tes fichiers modifiables
-     (fusions_clubs.json, transferts_recents.json) s'y trouvent ; si tu les modifies, l'index est refait sur ton PC
+     (fusions_clubs.json, fusions_joueurs.json, transferts_recents.json) s'y trouvent ; si tu les modifies, l'index est refait sur ton PC
      au lancement suivant (environ 1 minute, une seule fois).
 6. Si tu modifies le code (fichiers .py) dans le dépôt GitHub, relance le robot puis retélécharge Mercatrace.exe.
 
@@ -172,3 +175,10 @@ POINTS À CONNAÎTRE
   fois pour toutes sur Wikidata et écrit joueurs_historiques.json. Ce fichier doit être envoyé sur GitHub
   (Add file > Upload files) : le robot l'ajoute alors à la base chaque nuit. Si un joueur est aussi chez Transfermarkt
   (même identifiant, ou même nom et même date de naissance), c'est la fiche Transfermarkt qui est gardée.
+- Joueurs en double (même joueur écrit de deux façons, ex. Mohammed Kudus / Mohamed Kudus) : fusionnés au chargement
+  par fusion_joueurs.py, seulement si la date de naissance est la même ET le nom très proche (accents, Mohammed/Mohamed,
+  deuxième prénom en plus). La fiche Transfermarkt est gardée et reçoit les clubs de l'autre fiche. Les jumeaux
+  (Halil et Hamit Altintop) ne sont jamais fusionnés. rapport_doublons_joueurs.py écrit doublons_joueurs.txt (fusions
+  faites + cas douteux) ; tu tranches dans fusions_joueurs.json :
+    {"identifiant à supprimer": "identifiant à garder"} fusionne ; {"identifiant": "identifiant"} refuse.
+  L'identifiant d'un joueur est affiché dans sa fiche carrière (« Identifiant : ... »).
