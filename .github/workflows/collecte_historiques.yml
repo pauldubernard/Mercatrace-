@@ -1,0 +1,89 @@
+# Robot de collecte des joueurs historiques (légendes nées avant 1980), à lancer À LA MAIN, une seule fois :
+#   1. lance ajouter_historiques.py en mode collecte sur Wikidata (sur une machine de GitHub, pas sur ton PC) ;
+#   2. vérifie que le fichier obtenu n'est pas vide ;
+#   3. enregistre joueurs_historiques.json dans le dépôt (branche principale) ;
+#   4. relance le robot "Mise à jour des données" pour que les légendes arrivent tout de suite dans le jeu.
+# À relancer seulement si tu veux changer de seuil de notoriété ou rafraîchir les légendes.
+
+# Nom affiché dans l'onglet Actions de GitHub
+name: Collecte des joueurs historiques
+
+# Déclencheur : uniquement le bouton "Run workflow" (jamais automatiquement)
+on:
+  workflow_dispatch:
+    # Paramètre que tu peux changer au moment du lancement
+    inputs:
+      seuil:
+        # Texte affiché à côté de la case
+        description: "Seuil de notoriété (nombre de langues Wikipédia ; 12 = environ 15 000 joueurs)"
+        # Valeur proposée par défaut
+        default: "12"
+        # La case doit être remplie
+        required: true
+
+# Droits du robot : écrire dans le dépôt (contents) et relancer l'autre robot (actions)
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  collecter:
+    # Machine Linux : suffisante ici (pas de .exe à fabriquer) et plus rapide à démarrer que Windows
+    runs-on: ubuntu-latest
+    # La collecte peut être longue : on autorise jusqu'à 6 heures (maximum permis par GitHub)
+    timeout-minutes: 360
+    # Python écrit en UTF-8 (noms de joueurs avec accents)
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      # 1. Récupère les fichiers du dépôt (nos scripts Python)
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      # 2. Installe Python (même version que l'autre robot)
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 3. Lance la collecte : on importe ajouter_historiques.py, on passe en mode collecte avec le seuil choisi,
+      #    puis on appelle sa fonction mode_collecte() (le fichier lui-même n'est pas modifié)
+      - name: Collecter les légendes sur Wikidata
+        env:
+          SEUIL: ${{ inputs.seuil }}
+        run: |
+          python -c "
+          import os
+          import ajouter_historiques as a
+          a.MODE_COMPTAGE = False
+          a.SEUIL_LANGUES = int(os.environ['SEUIL'])
+          a.mode_collecte()
+          "
+
+      # 4. Garde-fou : si le fichier contient trop peu de joueurs (Wikidata en panne...), on n'enregistre rien
+      - name: Vérifier le fichier
+        run: |
+          python -c "
+          import json
+          base = json.load(open('joueurs_historiques.json', encoding='utf-8'))
+          n = len(base['joueurs'])
+          print(n, 'joueurs historiques,', len(base['clubs']), 'clubs')
+          assert n > 1000, 'Trop peu de joueurs : fichier non enregistré'
+          "
+
+      # 5. Enregistre le fichier dans le dépôt, au nom du robot de GitHub
+      - name: Enregistrer joueurs_historiques.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add joueurs_historiques.json
+          # S'il n'a pas changé depuis la dernière collecte, il n'y a rien à enregistrer
+          git diff --cached --quiet || git commit -m "Collecte des joueurs historiques (seuil ${{ inputs.seuil }})"
+          git push
+
+      # 6. Relance le robot principal : il ajoute les légendes à la base et publie la nouvelle version du jeu
+      - name: Relancer la mise à jour des données
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mise_a_jour.yml --ref ${{ github.ref_name }}
