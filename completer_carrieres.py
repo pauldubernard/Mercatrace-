@@ -23,7 +23,7 @@ import time  # Pauses entre requêtes et durée maximale
 
 import collecte_wikidata as cw  # Fonction d'interrogation de Wikidata (gère les erreurs et les délais)
 import donnees as d  # Fonction de normalisation des noms de clubs
-import mise_a_jour_wikidata as mw  # Liste des mots qui désignent une sélection nationale
+import mise_a_jour_wikidata as mw  # Fonction est_selection() : reconnaît une sélection nationale
 
 # --- Paramètres ---------------------------------------------------------------------
 
@@ -74,7 +74,8 @@ def simplifier(lignes):
             return ligne.get(cle, {}).get("value")
         # Nom du club ; les sélections nationales et olympiques sont ignorées
         nom_club = val("clubLabel") or ""
-        if any(mot in nom_club.lower() for mot in mw.MOTS_SELECTIONS):
+        # (est_selection est définie dans mise_a_jour_wikidata.py : elle garde l'Olympique de Marseille, l'Olympique Lyonnais...)
+        if mw.est_selection(nom_club):
             continue
         # Clé du club : identifiant Transfermarkt s'il existe, sinon "wd:" + identifiant Wikidata
         club_cle = val("clubTm") or "wd:" + val("club").rsplit("/", 1)[-1]
