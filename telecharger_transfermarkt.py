@@ -57,6 +57,13 @@ AJOUTER_MISE_A_JOUR_WIKIDATA = True
 # "Clubs" qui ne sont pas de vrais clubs : ils servent seulement à dater un départ
 CLUBS_IGNORES = {"without club", "retired", "career break", "unknown", "own youth"}
 
+# True : on ajoute à la base les joueurs historiques (légendes nées avant 1980) du fichier
+# joueurs_historiques.json, créé une fois pour toutes par ajouter_historiques.py. Mets False pour les retirer.
+AJOUTER_HISTORIQUES = True
+
+# Nom du fichier des légendes (cherché dans le dossier des données, puis à côté des scripts)
+NOM_FICHIER_HISTORIQUES = "joueurs_historiques.json"
+
 
 # --- Téléchargement et lecture ------------------------------------------------------
 
@@ -241,6 +248,86 @@ def construire_base(lignes_joueurs, lignes_transferts):
     return {"clubs": clubs, "joueurs": joueurs, "premiere_division": clubs_premiere_division(lignes_joueurs)}
 
 
+# --- Joueurs historiques (légendes) -------------------------------------------------
+
+def trouver_fichier_historiques():
+    """Renvoie le chemin de joueurs_historiques.json, ou None s'il n'existe nulle part."""
+    # On regarde d'abord le dossier des données, puis le dossier des fichiers fournis avec le jeu
+    for dossier in (d.DOSSIER, d.RESSOURCES):
+        # Chemin complet du fichier dans ce dossier
+        chemin = os.path.join(dossier, NOM_FICHIER_HISTORIQUES)
+        # Premier dossier où le fichier existe : on s'arrête là
+        if os.path.exists(chemin):
+            return chemin
+    # Fichier introuvable dans les deux dossiers
+    return None
+
+
+def ajouter_historiques(base, rapporter=print):
+    """Ajoute les légendes de joueurs_historiques.json à la base, sur place ; renvoie le nombre de légendes ajoutées.
+
+    Règle des doublons : si une légende existe déjà dans la base Transfermarkt (même identifiant Transfermarkt,
+    ou même nom et même date de naissance), on garde la fiche Transfermarkt et on ignore la légende."""
+    # Recherche du fichier des légendes
+    chemin = trouver_fichier_historiques()
+    # Pas de fichier : on prévient et on ne change rien à la base
+    if chemin is None:
+        rapporter(f"{NOM_FICHIER_HISTORIQUES} introuvable : aucun joueur historique ajouté.")
+        return 0
+    # Lecture du fichier : {"clubs": {clé: nom}, "joueurs": {"wd:Q...": fiche}}
+    with open(chemin, encoding="utf-8") as f:
+        historiques = json.load(f)
+
+    # Clés de repérage des joueurs déjà présents : "nom normalisé|date de naissance" (ex. "luis figo|1972-11-04")
+    deja_presents = {f"{d.normaliser(fiche['nom'])}|{fiche['naissance']}" for fiche in base["joueurs"].values()}
+
+    # Compteurs pour le résumé affiché à la fin
+    ajoutes = 0  # Légendes réellement ajoutées
+    doublons = 0  # Légendes ignorées car déjà dans la base
+    sans_club = 0  # Légendes ignorées car sans aucun club
+
+    # Parcours de chaque légende (identifiant "wd:Q..." et fiche)
+    for pid, fiche in historiques.get("joueurs", {}).items():
+        # Légende sans club : inutilisable dans le jeu
+        if not fiche.get("carriere"):
+            sans_club += 1
+            continue
+        # Identifiant Transfermarkt de la légende (None si Wikidata ne le connaît pas)
+        tm = fiche.get("tm")
+        # Clé de repérage nom + date de naissance de la légende
+        cle = f"{d.normaliser(fiche['nom'])}|{fiche.get('naissance') or ''}"
+        # Doublon : même identifiant Transfermarkt, ou même nom et même date de naissance (date connue)
+        if (tm and tm in base["joueurs"]) or (fiche.get("naissance") and cle in deja_presents):
+            doublons += 1
+            continue
+        # Identifiant déjà utilisé dans la base (cas improbable) : on ne remplace rien
+        if pid in base["joueurs"]:
+            doublons += 1
+            continue
+        # Ajout de la fiche, au même format que celles de Transfermarkt (le champ "tm" ne sert plus)
+        base["joueurs"][pid] = {
+            "nom": fiche["nom"],  # Nom du joueur
+            "naissance": fiche.get("naissance") or "",  # Date AAAA-MM-JJ ou vide
+            "liens": fiche.get("liens") or 0,  # Valeur marchande fictive calculée d'après la notoriété
+            "carriere": fiche["carriere"],  # Liste de [clé du club, année de début, année de fin]
+        }
+        # On retient la nouvelle clé pour éviter deux légendes identiques dans le fichier lui-même
+        deja_presents.add(cle)
+        # Une légende de plus
+        ajoutes += 1
+        # Ajout des clubs de sa carrière qui manquent encore à la base
+        for passage in fiche["carriere"]:
+            # Clé du club : identifiant Transfermarkt ou "wd:Q..."
+            club = passage[0]
+            # Nom du club dans le fichier des légendes ; setdefault garde le nom Transfermarkt s'il existe déjà
+            base["clubs"].setdefault(club, historiques.get("clubs", {}).get(club, club))
+
+    # Résumé de l'étape
+    rapporter(f"Joueurs historiques : {ajoutes} ajoutés, {doublons} déjà présents, {sans_club} sans club.")
+    # Nombre de légendes ajoutées (utile pour les tests)
+    return ajoutes
+
+
 # --- Programme principal ------------------------------------------------------------
 
 def construire_et_ecrire(rapporter=print):
@@ -309,6 +396,15 @@ def construire_et_ecrire(rapporter=print):
         except Exception as erreur:
             # Toute autre erreur de l'étape Wikidata : on garde la base Transfermarkt déjà construite
             rapporter(f"Étape Wikidata ignorée à cause d'une erreur ({type(erreur).__name__} : {erreur}).")
+    # Ajout des joueurs historiques (légendes), APRÈS les compléments Wikidata : ceux-ci ne concernent que les
+    # joueurs Transfermarkt. Une erreur ici ne bloque pas la construction de la base.
+    if AJOUTER_HISTORIQUES:
+        try:
+            d.PROGRES["texte"] = "Ajout des joueurs historiques"
+            ajouter_historiques(base, rapporter)
+        except Exception as erreur:
+            # Fichier abîmé ou mal formé : on garde la base sans les légendes
+            rapporter(f"Joueurs historiques ignorés à cause d'une erreur ({type(erreur).__name__} : {erreur}).")
     # On retire les joueurs qui n'ont aucun club (inutilisables dans le jeu)
     base["joueurs"] = {pid: fiche for pid, fiche in base["joueurs"].items() if fiche["carriere"]}
     # Écriture du fichier final (fichier temporaire puis remplacement, pour ne jamais laisser un fichier à moitié écrit)
