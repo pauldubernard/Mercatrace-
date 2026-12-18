@@ -73,6 +73,8 @@ jobs:
           base = json.load(open('joueurs_brut.json', encoding='utf-8'))
           n = len(base['joueurs'])
           print(n, 'joueurs')
+          # Légendes ajoutées depuis joueurs_historiques.json : leur identifiant commence par wd:
+          print(sum(1 for pid in base['joueurs'] if pid.startswith('wd:')), 'joueurs historiques')
           assert n > 10000, 'Base trop petite : publication annulée'
           "
 
