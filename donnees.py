@@ -126,13 +126,31 @@ JETONS_JEUNES = re.compile(r"^(u\d{2}s?|sub\d{2}|o\d{2}|eds|futuro|beloften|inic
 MARQUEURS_FINAUX = {"ii", "iii", "iv", "b", "c", "2", "3", "young", "youngs", "youngster", "youngsters",
                     # Abréviations de Transfermarkt : "Benfica Yth", "Arsenal Res.", "Valencia CF You", "Excelsior Jeugd"...
                     "yth", "yout", "yo", "you", "y", "yt", "jgd", "jg", "jug", "jeugd", "j", "jv", "cj", "gio", "res",
-                    "acad", "acade", "aca", "form", "for", "fo", "and"}
+                    "acad", "acade", "aca", "form", "for", "fo", "and",
+                    # Libellés de Wikidata (légendes) : "Anderlecht Futures" (réserve belge), "Galatasaray A2" (réserve turque)
+                    "futures", "a2",
+                    # "TNS Development" : réserve de The New Saints (pays de Galles)
+                    "development"}
 
 # Codes de catégorie d'âge en fin de nom : "Vizela Y17" (Youth 17), "Famalicão S15" (Sub 15)
 MOTIF_CODE_JEUNES = re.compile(r"^[ys]\d{2}$")
 
 # Mots qui suivent un marqueur et en font partie : "PSG Youth Team", "PSG Young Players"
-COMPLEMENTS_MARQUEUR = {"team", "teams", "players", "squad", "side"}
+# ("sector", "setor" : "Hellas Verona Youth Sector", secteur jeunes en anglais et en portugais)
+COMPLEMENTS_MARQUEUR = {"team", "teams", "players", "squad", "side", "sector", "setor"}
+
+# Mots qui suivent un "2" ou un "3" en milieu de nom SANS en faire une réserve : les dates ("Sportivo 2 de Mayo",
+# "Club Atlético 3 de Febrero" : clubs paraguayens ; le "de" disparaît de la clé, d'où la liste des mois) et "3 Towns"
+SUITES_DEUX_PAS_RESERVE = {"de", "of", "towns", "korriku", "mai",
+                           # Mois en espagnol
+                           "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                           "setiembre", "octubre", "noviembre", "diciembre",
+                           # Mois en portugais
+                           "janeiro", "fevereiro", "marco", "maio", "junho", "julho", "setembro", "outubro",
+                           "novembro", "dezembro"}
+
+# Clubs dont le "II" fait partie du VRAI nom : "Willem II Tilburg" (club néerlandais de 1re division, pas une réserve)
+NOMS_AVEC_II = {"willem"}
 
 # Équipes réserves connues dont le nom ne contient aucun marqueur : nom normalisé -> nom du club principal
 ALIAS_EQUIPES_LIEES = {"barcelona atletic": "barcelona", "bilbao athletic": "athletic bilbao",
@@ -146,20 +164,42 @@ ALIAS_EQUIPES_LIEES = {"barcelona atletic": "barcelona", "bilbao athletic": "ath
                        # "AG U20" = équipe de jeunes de Rionegro Águilas (7 joueurs sur 8 y ont joué)
                        "u20": "rionegro aguilas",
                        # "Fabril" = club portugais (Fabril Barreiro) : ses équipes de jeunes sont regroupées sous "Fabril"
-                       "fabril youth": "fabril", "fabril u17": "fabril", "fabril u15": "fabril"}
+                       "fabril youth": "fabril", "fabril u17": "fabril", "fabril u15": "fabril",
+                       # "Castilla CF" = ancien nom de la réserve du Real Madrid (libellé Wikidata des légendes des années 1970-80)
+                       "castilla": "real madrid",
+                       # Réserves russe et azerbaïdjanaise dont le club mère est écrit autrement ("AO FK Zenit Sankt-Peterburg",
+                       # "Neftchi") : le nom seul ne permet pas de les retrouver
+                       "zenit 2 s pb": "zenit saint peterburg", "neftchi 2 baku": "neftchi", "neft baku u19": "neftchi"}
 
 # Même liste de marqueurs, pour retirer les mots d'un nom écrit normalement ("Rapid U19" -> "Rapid", "Dortmund II" -> "Dortmund")
 MOTIF_JEUNES_TEXTE = re.compile(r"\b(?:[a-e][\s-](?=jugend|junioren)|u[\s-]?\d{2}s?|under[\s-]?\d{2}s?|onder[\s-]?\d{2}|o\d{2}|"
                                 r"sub[\s-]?\d{2}|next gen|eds|futuro|beloften|iniciados|junioren|filial|youth|juvenil(?:\s+[abc]\b)?|"
                                 r"juvenis|juvenile|juniores|primavera|academy|jeunes|cadetes?|infantil|alev[ií]n|benjamin|"
                                 r"giovanili|jugend|nachwuchs|espoirs|castilla|jong|reserves?|reservas?|amateure|amateurs|"
-                                r"mestalla|promesas|fabril)\b", re.IGNORECASE)
+                                r"mestalla|promesas|fabril|(?:elite\s+)?development\s+squad)\b", re.IGNORECASE)
 MOTIF_FINAL_TEXTE = re.compile(r"(?:[\s-]+|(?<=\.)\s*)(?:(?:II|III|IV|B|C|2|3|Youngs?|Youngsters?|Yth|Yout|Yo|You|Y|Yt|Jgd|Jg|Jug|Jeugd|J|Jv|Cj|"
-                               r"Gio|Res|Acad|Acade|Aca|Form|For|Fo|and|Junior\s+Team|[YS]\d{2})\.?(?:\s+(?:Team|Teams|Players|Squad))?|Team|Teams)\s*$",
+                               r"Gio|Res|Acad|Acade|Aca|Form|For|Fo|and|Futures|A2|Development|Junior\s+Team|[YS]\d{2})\.?(?:\s+(?:Team|Teams|Players|Squad))?|Team|Teams|Sector|Setor)\s*$",
                                re.IGNORECASE)
 
+# Réserve écrite au milieu du nom, avant la ville : "FC Spartak-2 Moscow", "FC Karpaty-3 Lviv" (tiret collé au nom),
+# "FC Flora II Tallinn", "Astra II Giurgiu" (chiffre romain entre deux mots). Sert à retirer ce marqueur du nom affiché.
+# (?<!Willem) : "Willem II Tilburg" est un vrai club, son "II" reste.
+MOTIF_RESERVE_MILIEU = re.compile(
+    # Forme 1, avec tiret : "Spartak-2 Moscow"
+    r"(?<=\w)"  # juste après une lettre ou un chiffre du nom (sans la prendre dans le texte retiré)
+    r"-(?:2|3|II|III)"  # le tiret puis 2, 3, II ou III (c'est ce morceau qui est retiré)
+    r"(?=\s)"  # suivi d'un espace (la ville vient après) : "Club-2" seul en fin de nom est traité ailleurs
+    r"|"  # OU
+    # Forme 2, entre deux mots : "Flora II Tallinn", "KS 2 Samara"
+    r"(?<!Willem)"  # pas après "Willem" (Willem II Tilburg)
+    r"(?<=[^\W\d_])"  # juste après une lettre (pas un chiffre : "Paris 13 Atl." ne bouge pas)
+    r" (?:2|3|II|III)"  # un espace puis 2, 3, II ou III (c'est ce morceau qui est retiré)
+    r"(?= [^\W\d_])"  # suivi d'un espace et d'une lettre (un autre mot)
+    r"(?! (?:de|of|towns|mai|mayo|maio|korriku)\b)",  # mais pas d'une date ou de "Towns" ("Sportivo 2 de Mayo")
+    re.IGNORECASE)  # Majuscules et minuscules traitées pareil ("Ii", "iI"...)
+
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-17-b"
+VERSION_DONNEES = "2026-12-18-a"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -199,7 +239,9 @@ SEUIL_RESSEMBLANCE_JEUNES = 0.85
 # Mentions officielles qui peuvent précéder ou suivre le nom d'un club (SL Benfica = Benfica) ; elles servent à
 # retrouver le club principal d'une équipe de jeunes, jamais à fusionner deux clubs adultes
 MENTIONS = {"afc", "sfc", "ac", "as", "sc", "cd", "ud", "sd", "ca", "ss", "us", "sk", "fk", "bk", "if", "ik", "sv", "sl",
-            "vfl", "vfb", "tsg", "rcd", "rc", "ssc", "fsv", "kv", "rsc", "cs", "sp", "gd", "ssd", "asd"}
+            "vfl", "vfb", "tsg", "rcd", "rc", "ssc", "fsv", "kv", "rsc", "cs", "sp", "gd", "ssd", "asd",
+            # "AO", "OAO", "ZAO", "PAO" : formes de société russes ("AO FK Zenit Sankt-Peterburg" = "Zenit")
+            "ao", "oao", "zao", "pao"}
 
 # Cache de démarrage : l'index construit est enregistré dans ce fichier, ce qui rend les lancements suivants presque
 # instantanés. Il se refait tout seul dès qu'un fichier de données ou ce module change ; tu peux le supprimer sans risque.
@@ -519,6 +561,19 @@ def retirer_jeunes(cle):
         # "Next Gen" (Juventus Next Gen)
         elif jeton == "next" and i + 1 < len(jetons) and jetons[i + 1] == "gen":
             i += 2
+        # "Development Squad" ou "Development Team" (Manchester City Elite Development Squad, réserve anglaise)
+        elif jeton == "development" and i + 1 < len(jetons) and jetons[i + 1] in ("squad", "team"):
+            # Le mot "elite" juste avant fait partie du marqueur : on le retire de ce qui a déjà été gardé
+            if gardes and gardes[-1] == "elite":
+                gardes.pop()
+            # On saute les deux mots "development squad"
+            i += 2
+        # "2", "3", "II" ou "III" au MILIEU du nom, après un mot et avant un autre : "spartak 2 moscow" (FC Spartak-2 Moscow),
+        # "flora ii tallinn" (FC Flora II Tallinn). Pas avant "de", "mayo"... ("Sportivo 2 de Mayo" est un vrai club),
+        # ni après "willem" ("Willem II Tilburg" est un vrai club)
+        elif (jeton in ("2", "3", "ii", "iii") and gardes and gardes[-1].isalpha() and gardes[-1] not in NOMS_AVEC_II
+              and i + 1 < len(jetons) and jetons[i + 1] not in SUITES_DEUX_PAS_RESERVE):
+            i += 1
         else:
             gardes.append(jeton)
             i += 1
@@ -536,6 +591,9 @@ def retirer_jeunes(cle):
             gardes.pop()
             gardes.pop()
             a_retire = True
+        # "willem ii" : le "II" fait partie du vrai nom (Willem II Tilburg), on ne le retire pas
+        elif dernier == "ii" and gardes[-2] in NOMS_AVEC_II:
+            break
         elif dernier in MARQUEURS_FINAUX or MOTIF_CODE_JEUNES.match(dernier):
             gardes.pop()
             a_retire = True
@@ -548,7 +606,10 @@ def retirer_jeunes(cle):
 
 def nom_sans_jeunes(nom):
     """Nom d'une équipe liée sans ses marqueurs, en gardant accents et majuscules ("Rapid U19" -> "Rapid")."""
-    sans = MOTIF_JEUNES_TEXTE.sub(" ", nom or "")
+    # "FC Spartak-2 Moscow" -> "FC Spartak Moscow" : on retire le "-2" collé au nom (réserve à la russe)
+    sans = MOTIF_RESERVE_MILIEU.sub("", nom or "")
+    # Marqueurs placés n'importe où (U19, Youth, Primavera, Reserves...) remplacés par un espace
+    sans = MOTIF_JEUNES_TEXTE.sub(" ", sans)
     sans = re.sub(r"\s+", " ", sans).strip(" -")
     # Nom entièrement fait de marqueurs ("Fabril Youth" : Fabril est ici un vrai club) : on garde le premier mot
     mots_nom = (nom or "").split()
@@ -556,6 +617,15 @@ def nom_sans_jeunes(nom):
         return mots_nom[0]
     # Marqueur final (II, B, 2...) retiré une fois, sans vider le nom
     reduit = MOTIF_FINAL_TEXTE.sub("", sans).strip(" -")
+    # Garde-fou 1 : le "C" de "F.C." n'est pas un marqueur d'équipe C ("Arsenal F.C." ne doit pas devenir "Arsenal F.")
+    # Cas repéré : le nom avant cette étape finit par un sigle à points ("F.C.", "A.C") ET le nom réduit finit par
+    # une lettre seule suivie d'un point ("Arsenal F.") : c'est le sigle qui a été coupé, on revient au nom d'avant.
+    # (\s? : le sigle peut aussi être écrit avec une espace, "Al-Ittifaq F. C.")
+    if re.search(r"\b[A-Za-z]\.$", reduit) and re.search(r"\b[A-Za-z]\.\s?[A-Za-z]\.?$", sans):
+        reduit = sans
+    # Garde-fou 2 : "Willem II U19" -> "Willem II" et pas "Willem" (le "II" fait partie du vrai nom du club)
+    if re.search(r"\bWillem$", reduit, re.IGNORECASE):
+        reduit = sans
     return reduit or sans or (nom or "")
 
 

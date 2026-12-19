@@ -29,7 +29,7 @@ import urllib.request  # Envoi des requêtes (mode comptage)
 from datetime import date, timedelta  # Manipulation des dates de naissance
 
 import collecte_wikidata as cw  # Fonction d'interrogation de Wikidata (gère erreurs, délais, découpage)
-import mise_a_jour_wikidata as mw  # Liste des mots qui désignent une sélection nationale
+import mise_a_jour_wikidata as mw  # Fonction est_selection() : reconnaît une sélection nationale
 
 # --- Paramètres modifiables ---------------------------------------------------------
 
@@ -149,7 +149,8 @@ def simplifier(lignes):
             return ligne.get(cle, {}).get("value")
         # Nom du club ; les sélections nationales et olympiques sont ignorées (le jeu parle de clubs)
         nom_club = val("clubLabel") or ""
-        if any(mot in nom_club.lower() for mot in mw.MOTS_SELECTIONS):
+        # (est_selection est définie dans mise_a_jour_wikidata.py : elle garde l'Olympique de Marseille, l'Olympique Lyonnais...)
+        if mw.est_selection(nom_club):
             continue
         # Identifiants Wikidata (fin de l'URL, ex. "Q615")
         joueur_id = val("joueur").rsplit("/", 1)[-1]
