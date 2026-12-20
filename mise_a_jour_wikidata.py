@@ -22,6 +22,7 @@ Seule la bibliothèque standard de Python est utilisée.
 
 import json  # Lecture / écriture de joueurs_brut.json
 import os  # Chemins de fichiers
+import re  # Expressions régulières : reconnaître le nom d'une sélection nationale
 import time  # Pauses entre requêtes
 from datetime import date, timedelta  # Calculs de dates
 
@@ -38,8 +39,25 @@ JOURS_PAR_TRANCHE = 30
 # Pause entre deux requêtes (secondes)
 PAUSE = 1.5
 
-# Mots qui, dans le nom d'une équipe, indiquent une sélection (ignorée)
+# Mots qui, dans le nom d'une équipe, indiquent une sélection (ignorée).
+# ANCIENNE règle, gardée pour mémoire : un simple « le mot apparaît dans le nom » écartait aussi de VRAIS clubs
+# comme « Olympique de Marseille », « Olympique Lyonnais » ou « Sydney Olympic FC ». On utilise maintenant est_selection().
 MOTS_SELECTIONS = ("national", "olympic", "nationale", "olympique")
+
+# Motif d'un nom de sélection (insensible aux majuscules). Chaque ligne est une façon d'écrire une sélection :
+MOTIF_SELECTION = re.compile(
+    r"\bnationale?\b"  # « France national football team », « Équipe nationale du Maroc » (mot entier : pas « International »)
+    r"|\bolympic\b.*\bteam\b"  # « Great Britain Olympic football team » (« Olympic » suivi de « team »)
+    r"|\bolympique\b.*\bfootball\b"  # « Équipe de France olympique de football »
+    r"|^équipe\b"  # Libellés français : « équipe de France de football », « équipe d'Algérie espoirs »
+    r"|\bs[ée]lection\b",  # « Sélection du Sénégal », « Selección de Argentina »
+    re.IGNORECASE)  # Majuscules et minuscules traitées pareil
+
+
+def est_selection(nom_equipe):
+    """Vrai si le nom désigne une sélection nationale ou olympique (et pas un club comme l'Olympique de Marseille)."""
+    # search : le motif peut se trouver n'importe où dans le nom ; « or "" » protège d'un nom absent (None)
+    return bool(MOTIF_SELECTION.search(nom_equipe or ""))
 
 # Fichier de données (le même dossier que ce script)
 FICHIER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "joueurs_brut.json")
@@ -98,7 +116,8 @@ def simplifier(lignes):
             return l.get(cle, {}).get("value")
         # Nom du club ; les sélections nationales sont ignorées
         nom_club = val("clubLabel") or ""
-        if any(mot in nom_club.lower() for mot in MOTS_SELECTIONS):
+        # (est_selection, plus haut : elle garde les vrais clubs comme l'Olympique de Marseille)
+        if est_selection(nom_club):
             continue
         # Identifiant du club : celui de Transfermarkt si connu, sinon "wd:" + identifiant Wikidata
         club_cle = val("clubTm") or "wd:" + val("club").rsplit("/", 1)[-1]

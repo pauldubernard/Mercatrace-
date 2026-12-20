@@ -52,8 +52,9 @@ jobs:
       - name: Collecter les légendes sur Wikidata
         env:
           SEUIL: ${{ inputs.seuil }}
+        # python -u : affichage immédiat de chaque ligne (sinon l'avancement n'apparaît qu'à la fin du robot)
         run: |
-          python -c "
+          python -u -c "
           import os
           import ajouter_historiques as a
           a.MODE_COMPTAGE = False

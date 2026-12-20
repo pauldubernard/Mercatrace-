@@ -18,6 +18,7 @@ Seule la bibliothèque standard de Python est utilisée.
 
 # --- Importations -------------------------------------------------------------------
 
+import http.client  # Erreur « réponse incomplète » (connexion coupée pendant la lecture)
 import json  # Lecture de la réponse de Wikidata et écriture des fichiers JSON
 import os  # Gestion des dossiers et des chemins de fichiers
 import socket  # Pour attraper les erreurs de délai dépassé (timeout)
@@ -145,6 +146,11 @@ def interroger(requete):
         except (socket.timeout, TimeoutError):
             # Délai d'attente dépassé : on considère la tranche trop lourde
             raise TrancheTropLourde("délai dépassé")
+        except (json.JSONDecodeError, UnicodeDecodeError, http.client.IncompleteRead):
+            # Réponse coupée en plein milieu : quand une requête dépasse son temps de calcul, Wikidata arrête
+            # parfois d'envoyer le JSON sans renvoyer d'erreur HTTP. Le texte reçu est alors illisible :
+            # on traite ce cas comme une tranche trop lourde, qui sera découpée en deux.
+            raise TrancheTropLourde("réponse incomplète")
         except urllib.error.URLError as erreur:
             # Problème réseau (internet coupé...) : nouvel essai après une pause
             print(f"    Erreur réseau ({erreur.reason}), attente 15 s (essai {essai}/3)")

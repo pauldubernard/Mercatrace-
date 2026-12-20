@@ -276,6 +276,43 @@ def test_carrieres():
         verifier(f"carrière : {nom} -> {attendu} ligne(s)", len(lignes) == attendu, lignes)
 
 
+# --- 6 bis. Noms de clubs des légendes (Wikidata) et réserves écrites au milieu du nom -----------------
+
+def test_noms_legendes():
+    import mise_a_jour_wikidata as mw  # Fonction est_selection() (filtre des sélections nationales)
+    # Équipes liées écrites comme sur Wikidata ou à la russe : chacune doit être rattachée à son club mère
+    paires = [("Manchester City F.C. Elite Development Squad", "Manchester City"), ("R.S.C. Anderlecht Futures", "RSC Anderlecht"),
+              ("Galatasaray A2", "Galatasaray"), ("Hellas Verona Youth Sector", "Hellas Verona"),
+              ("FC Spartak-2 Moscow", "Spartak Moscow"), ("FC Karpaty-3 Lviv", "Karpaty Lviv"), ("FC Flora II Tallinn", "FC Flora"),
+              ("Castilla CF", "Real Madrid"), ("Arsenal F.C. Reserves", "Arsenal FC")]
+    clubs, joueurs = {}, {}
+    for k, (jeune, mere) in enumerate(paires):
+        # Deux identifiants par paire : l'équipe liée (j...) et le club mère (m...)
+        clubs[f"j{k}"], clubs[f"m{k}"] = jeune, mere
+        # Une légende passée SEULEMENT par l'équipe liée (aucun joueur en commun : seul le nom peut la rattacher)
+        joueurs[f"l{k}"] = joueur(f"Légende {k}", [(f"j{k}", "1970", "1972")])
+        # Un joueur du club mère, pour qu'il existe dans la base
+        joueurs[f"a{k}"] = joueur(f"Adulte {k}", [(f"m{k}", "1975", "1980")])
+    charger(clubs, joueurs)
+    for k, (jeune, mere) in enumerate(paires):
+        affiche = d.carriere_affichee(f"l{k}")[0][2]
+        verifier(f"légende : {jeune} -> {mere}", affiche == mere, affiche)
+    # Noms affichés : le « C » de « F.C. » n'est pas un marqueur d'équipe C, et le « II » de Willem II reste
+    verifier("nom : Arsenal F.C. reste Arsenal F.C.", d.nom_sans_jeunes("Arsenal F.C.") == "Arsenal F.C.", d.nom_sans_jeunes("Arsenal F.C."))
+    verifier("nom : Liverpool F.C. Reserves and Academy -> Liverpool F.C.",
+             d.nom_sans_jeunes("Liverpool F.C. Reserves and Academy") == "Liverpool F.C.", d.nom_sans_jeunes("Liverpool F.C. Reserves and Academy"))
+    verifier("nom : Willem II U19 -> Willem II", d.nom_sans_jeunes("Willem II U19") == "Willem II", d.nom_sans_jeunes("Willem II U19"))
+    # Vrais clubs qui ne doivent PAS être pris pour des réserves
+    for nom in ["Willem II Tilburg", "Sportivo 2 de Mayo", "Club Atlético 3 de Febrero", "Ajax Cape Town", "Paris 13 Atl."]:
+        verifier(f"vrai club non confondu : {nom}", not d.est_equipe_jeunes_cle(d.cle_club(nom)))
+    # Filtre des sélections : l'OM et l'OL sont des clubs, « France national football team » une sélection
+    for nom in ["Olympique de Marseille", "Olympique Lyonnais", "Sydney Olympic FC", "FC Internazionale Milano"]:
+        verifier(f"club gardé (pas une sélection) : {nom}", not mw.est_selection(nom))
+    for nom in ["France national football team", "France national under-21 football team", "Great Britain Olympic football team",
+                "équipe de France de football"]:
+        verifier(f"sélection écartée : {nom}", mw.est_selection(nom))
+
+
 # --- 7. Cache de démarrage --------------------------------------------------------------------
 
 def test_cache():
@@ -341,7 +378,7 @@ def test_doublons_joueurs():
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_cache, test_doublons_joueurs):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
