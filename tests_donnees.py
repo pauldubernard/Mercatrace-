@@ -23,6 +23,7 @@ d.FICHIER_FUSIONS = os.path.join(DOSSIER, "absent_fusions.json")  # Pas de fusio
 d.FICHIER_FUSIONS_AUTO = os.path.join(DOSSIER, "absent_fusions_auto.json")  # Pas de fusions automatiques
 d.FICHIER_TRANSFERTS = os.path.join(DOSSIER, "absent_transferts.json")  # Pas de transferts saisis
 d.FICHIER_TRANSFERTS_IMPORTES = os.path.join(DOSSIER, "absent_importes.json")  # Pas de transferts importés
+d.FICHIER_TRANSFERTS_FOURNIS = os.path.join(DOSSIER, "absent_transferts_fournis.json")  # Pas de liste fournie avec le jeu
 d.FICHIER_FUSIONS_JOUEURS = os.path.join(DOSSIER, "absent_fusions_joueurs.json")  # Pas de décisions sur les joueurs
 
 RESULTATS = []  # (nom du test, réussi ou non)
@@ -374,11 +375,49 @@ def test_doublons_joueurs():
     verifier("doublons : recherche ne propose qu'un Kudus", len([q for q in d.chercher("kudus")]) == 1, d.chercher("kudus"))
 
 
+# --- 9. Transferts saisis à la main : nom court du club et liste fournie avec le .exe -----------------------
+
+def test_transferts_manuels():
+    # Base fictive : le vrai Inter Miami porte son nom officiel Transfermarkt, l'Inter Milan est bien plus peuplé
+    clubs = {"985": "Manchester United", "69261": "Club Internacional de Fútbol Miami", "46": "Inter Milan",
+             "583": "Paris Saint-Germain", "1": "Manchester City"}
+    joueurs = {"16306": joueur("Casemiro", [("985", "2022", None)], liens=5),
+               "28003": joueur("Lionel Messi", [("583", "2021", "2023"), ("69261", "2023", None)], liens=9),
+               "9": joueur("Rodri", [("1", "2019", None)], liens=4)}
+    # 20 joueurs de l'Inter Milan et 6 de l'Inter Miami (pour le comptage des clubs les plus peuplés)
+    joueurs.update({f"im{i}": joueur(f"Milan {i}", [("46", "2015", "2018")]) for i in range(20)})
+    joueurs.update({f"mi{i}": joueur(f"Miami {i}", [("69261", "2021", None)]) for i in range(6)})
+    # Liste fournie avec le jeu (le dépôt) : Casemiro à l'Inter Miami ; ta copie locale : Rodri au Barça
+    fournis = os.path.join(DOSSIER, "transferts_fournis_test.json")
+    locale = os.path.join(DOSSIER, "transferts_locaux_test.json")
+    with open(fournis, "w", encoding="utf-8") as f:
+        json.dump([{"joueur": "Casemiro", "club": "Inter Miami CF", "annee": 2026}], f)
+    with open(locale, "w", encoding="utf-8") as f:
+        json.dump([{"joueur": "Rodri", "club": "FC Barcelona", "annee": 2026}], f)
+    # Le module lit ces deux fichiers le temps du test (comme un .exe : deux fichiers différents)
+    anciens = d.FICHIER_TRANSFERTS, d.FICHIER_TRANSFERTS_FOURNIS
+    d.FICHIER_TRANSFERTS, d.FICHIER_TRANSFERTS_FOURNIS = locale, fournis
+    try:
+        charger(clubs, joueurs)
+    finally:
+        d.FICHIER_TRANSFERTS, d.FICHIER_TRANSFERTS_FOURNIS = anciens
+        os.remove(fournis)
+        os.remove(locale)
+    dernier = d.JOUEURS["16306"]["carriere"][-1]
+    verifier("transferts : Casemiro rejoint le VRAI Inter Miami (celui de Messi)", dernier[0] == "69261", dernier)
+    verifier("transferts : passage à United fermé en 2026", d.JOUEURS["16306"]["carriere"][0][2] == "2026", d.JOUEURS["16306"]["carriere"])
+    verifier("transferts : aucun club « Inter Miami CF » en double", not any(c.startswith("manuel:inter") for c in d.CLUBS), sorted(d.CLUBS))
+    cles = d.chercher_clubs("Inter Miami")
+    verifier("transferts : « Inter Miami » ne propose qu'un club", len(cles) == 1, cles)
+    verifier("transferts : Casemiro et Messi dans le même club", cles and {"16306", "28003"} <= set(d.JOUEURS_PAR_CLUB[cles[0]]), cles)
+    verifier("transferts : la copie locale s'applique aussi (Rodri au Barça)", d.carriere_affichee("9")[-1][2] == "FC Barcelona", d.carriere_affichee("9"))
+
+
 # --- Lancement ----------------------------------------------------------------------------------
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
