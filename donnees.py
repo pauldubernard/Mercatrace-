@@ -12,6 +12,7 @@ Seule la bibliothèque standard de Python est utilisée.
 
 # --- Importations -----------------------------------------------------------------
 
+import collections  # Compteur (collections.Counter) : nombre de joueurs passés par chaque club
 import difflib  # Mesure de ressemblance entre textes (tolérance aux fautes de frappe)
 import functools  # Mémorisation des résultats des fonctions de normalisation (gain de temps)
 import gzip  # Décompression du fichier joueurs.json.gz téléchargé
@@ -64,6 +65,11 @@ FICHIER_FUSIONS = os.path.join(DOSSIER, "fusions_clubs.json")
 # Fichier (facultatif) des transferts récents saisis à la main, pour les joueurs que les sources n'ont pas encore :
 # [{"joueur": "Rodri", "club": "FC Barcelona", "annee": 2026}, ...] (champ facultatif : "naissance": "1996")
 FICHIER_TRANSFERTS = os.path.join(DOSSIER, "transferts_recents.json")
+# Liste des transferts récents FOURNIE AVEC LE JEU (celle du dépôt GitHub, rangée dans le .exe). En .exe, ta copie
+# (FICHIER_TRANSFERTS, dans Mercatrace_donnees) n'est créée qu'au premier lancement et n'est plus jamais remplacée :
+# sans cette liste fournie, les transferts ajoutés ensuite sur GitHub (Casemiro à l'Inter Miami...) n'arriveraient
+# jamais dans le jeu. Dans Thonny, c'est le même fichier que FICHIER_TRANSFERTS (il n'est alors lu qu'une fois).
+FICHIER_TRANSFERTS_FOURNIS = os.path.join(RESSOURCES, "transferts_recents.json")
 # Tes décisions sur les joueurs en double (facultatif) : {"identifiant à supprimer": "identifiant à garder"}
 # fusionne deux fiches ; {"identifiant": "identifiant"} empêche toute fusion automatique de ce joueur
 FICHIER_FUSIONS_JOUEURS = os.path.join(DOSSIER, "fusions_joueurs.json")
@@ -204,7 +210,7 @@ MOTIF_RESERVE_MILIEU = re.compile(
     re.IGNORECASE)  # Majuscules et minuscules traitées pareil ("Ii", "iI"...)
 
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-20-a"
+VERSION_DONNEES = "2026-12-20-b"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -914,6 +920,59 @@ def _lire_liste_json(chemin):
     return liste if isinstance(liste, list) else []
 
 
+def _compter_joueurs_par_cle():
+    """Nombre de joueurs passés par chaque club, compté par clé de club (un joueur compte une fois par club).
+
+    Sert à départager plusieurs clubs possibles pour un nom saisi à la main : le club le plus peuplé est le plus connu."""
+    # Compteur {clé du club: nombre de joueurs}
+    compte = collections.Counter()
+    # Parcours de toutes les fiches de joueurs
+    for fiche in JOUEURS.values():
+        # Ensemble des clés des clubs de ce joueur (un ensemble : un retour au même club ne compte pas deux fois)
+        cles = {cle_club(CLUBS.get(passage[0], "")) for passage in fiche["carriere"]}
+        # Chaque club de ce joueur gagne un joueur
+        compte.update(cles)
+    return compte
+
+
+def _club_par_abreviation(cle, clubs_par_cle, joueurs_par_cle):
+    """Club EXISTANT désigné par un nom court ou abrégé saisi à la main ; renvoie son identifiant, ou None.
+
+    Exemple : "Inter Miami CF" (clé "inter miami") désigne "Club Internacional de Fútbol Miami" (clé
+    "internacional miami") : chaque mot saisi est le DÉBUT d'un mot du club, dans l'ordre ("inter" -> "internacional").
+    Les équipes de jeunes / réserves et les clubs déjà créés à la main ne sont jamais choisis.
+    Si plusieurs clubs conviennent, le plus peuplé n'est gardé que s'il a au moins 5 joueurs et 3 fois plus que le
+    suivant ; sinon aucun club n'est choisi (un nouveau club sera créé, comme avant)."""
+    # Mots saisis, sans les mentions officielles (FC, CF, AC...)
+    mots = cle_sans_mentions(cle).split()
+    # Nom vide : rien à chercher
+    if not mots:
+        return None
+    # Liste des clubs possibles : (nombre de joueurs, identifiant du club)
+    candidats = []
+    # Parcours de tous les clubs connus (une entrée par clé)
+    for cle_existante, club_id in clubs_par_cle.items():
+        # Équipe de jeunes / réserve ou club créé à la main : jamais retenu
+        if est_equipe_jeunes_cle(cle_existante) or str(club_id).startswith("manuel:"):
+            continue
+        # Chaque mot saisi doit être le début d'un mot du club, dans le même ordre
+        if _correspond_abrege(mots, cle_sans_mentions(cle_existante).split()):
+            candidats.append((joueurs_par_cle.get(cle_existante, 0), club_id))
+    # Aucun club ne correspond : None
+    if not candidats:
+        return None
+    # Tri du plus peuplé au moins peuplé
+    candidats.sort(key=lambda couple: -couple[0])
+    # Nombre de joueurs du meilleur club et du suivant (0 s'il n'y a qu'un candidat)
+    meilleur = candidats[0][0]
+    suivant = candidats[1][0] if len(candidats) > 1 else 0
+    # Un seul candidat, ou un candidat nettement plus peuplé que les autres : c'est lui
+    if len(candidats) == 1 or (meilleur >= 5 and meilleur >= 3 * suivant):
+        return candidats[0][1]
+    # Cas douteux : aucun club choisi
+    return None
+
+
 def _appliquer_liste_transferts(liste, importe):
     """Ajoute à chaque joueur de la liste son nouveau club (sans doublon) ; importe=True pour la liste automatique.
 
@@ -930,6 +989,8 @@ def _appliquer_liste_transferts(liste, importe):
         if cle not in clubs_par_cle:
             clubs_par_cle[cle] = club_id
             clubs_sans_mentions.setdefault(signature(cle_sans_mentions(cle)), []).append(club_id)
+    # Nombre de joueurs par club, calculé seulement si un nom de club n'est pas reconnu directement (c'est rare)
+    joueurs_par_cle = None
     cle_resultat = "importes_appliques" if importe else "appliques"
     cle_deja = "importes_deja" if importe else "deja_a_jour"
     for entree in liste:
@@ -955,6 +1016,14 @@ def _appliquer_liste_transferts(liste, importe):
         if club_id is None:
             proches = clubs_sans_mentions.get(signature(cle_sans_mentions(cle)), [])
             club_id = proches[0] if len(proches) == 1 else None
+        # Nom court ou abrégé ("Inter Miami CF" -> "Club Internacional de Fútbol Miami") : club existant le plus probable.
+        # Sans cette étape, un club « Inter Miami CF » à part était créé, avec Casemiro tout seul dedans : taper
+        # « Inter Miami » proposait d'abord le vrai club (celui de Messi), où Casemiro n'était pas.
+        if club_id is None:
+            # Comptage des joueurs par club, fait une seule fois pour toute la liste
+            if joueurs_par_cle is None:
+                joueurs_par_cle = _compter_joueurs_par_cle()
+            club_id = _club_par_abreviation(cle, clubs_par_cle, joueurs_par_cle)
         if club_id is None:
             club_id = "manuel:" + cle
             CLUBS[club_id] = club
@@ -973,7 +1042,15 @@ def appliquer_transferts_manuels():
     RESUME_TRANSFERTS.update({"appliques": 0, "deja_a_jour": 0, "introuvables": [],
                               "importes_appliques": 0, "importes_deja": 0})
     _appliquer_liste_transferts(_lire_liste_json(FICHIER_TRANSFERTS_IMPORTES), importe=True)
-    _appliquer_liste_transferts(_lire_liste_json(FICHIER_TRANSFERTS), importe=False)
+    # Liste saisie à la main : d'abord celle fournie avec le jeu (dépôt GitHub), puis ta copie locale, qui a donc le
+    # dernier mot. Les lignes présentes dans les deux ne s'appliquent qu'une fois (la 2e est vue « déjà à jour »).
+    liste = []
+    # Liste fournie, seulement si c'est un autre fichier que ta copie (cas du .exe ; dans Thonny, c'est le même)
+    if os.path.abspath(FICHIER_TRANSFERTS_FOURNIS) != os.path.abspath(FICHIER_TRANSFERTS):
+        liste.extend(_lire_liste_json(FICHIER_TRANSFERTS_FOURNIS))
+    # Ta copie locale, ajoutée en dernier
+    liste.extend(_lire_liste_json(FICHIER_TRANSFERTS))
+    _appliquer_liste_transferts(liste, importe=False)
 
 
 def _empreinte_fichier(chemin):
@@ -998,7 +1075,8 @@ def _empreinte_entrees(fichier):
     GitHub reste donc valable sur ton PC tant que tes fichiers sont identiques aux siens. C'est ce qui rend le
     premier lancement rapide (le cache téléchargé est utilisé directement, sans reconstruire l'index)."""
     elements = []
-    for chemin in (fichier, FICHIER_FUSIONS, FICHIER_FUSIONS_AUTO, FICHIER_TRANSFERTS, FICHIER_TRANSFERTS_IMPORTES,
+    for chemin in (fichier, FICHIER_FUSIONS, FICHIER_FUSIONS_AUTO, FICHIER_TRANSFERTS, FICHIER_TRANSFERTS_FOURNIS,
+                   FICHIER_TRANSFERTS_IMPORTES,
                    FICHIER_FUSIONS_JOUEURS, FICHIER_ALIAS, os.path.join(RESSOURCES, "donnees.py")):
         elements.append((os.path.basename(chemin), _empreinte_fichier(chemin)))
     # Version des règles (utile en .exe si le code source n'est pas joint) et réglage des équipes de jeunes
