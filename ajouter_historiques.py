@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Ajout des joueurs HISTORIQUES (légendes des années 1850 à 1979) depuis Wikidata.
+Ajout des joueurs HISTORIQUES (joueurs nés de 1850 à 1989) depuis Wikidata.
 
 Pourquoi : le jeu de données ouvert Transfermarkt ne contient presque aucun joueur né avant 1970
-(Zidane, Maldini, Figo, Cruyff, Platini... sont absents).
+(Zidane, Maldini, Figo, Cruyff, Platini... sont absents), ni les joueurs nés dans les années 1980 qui ont arrêté
+leur carrière avant 2012-2015 (Ronaldinho, Landon Donovan, Owen Hargreaves... sont absents eux aussi).
 
 Ce que fait ce script :
   1. MODE_COMPTAGE = True  : compte combien de joueurs existent pour plusieurs seuils de notoriété
@@ -46,7 +47,9 @@ SEUIL_LANGUES = 5
 SEUILS_COMPTAGE = [3, 5, 8, 10, 15, 20]
 
 # On collecte les joueurs nés AVANT le 1er janvier de cette année (les plus récents sont déjà chez Transfermarkt).
-ANNEE_NAISSANCE_MAX = 1980
+# 1990 et pas 1980 : les joueurs nés de 1980 à 1989 qui ont arrêté tôt manquent aussi chez Transfermarkt. Ceux qui y sont
+# déjà sont reconnus au moment de l'ajout (même identifiant, ou même nom et même date) et gardent leur fiche Transfermarkt.
+ANNEE_NAISSANCE_MAX = 1990
 
 # Première année traitée une par une (les joueurs nés avant sont regroupés dans une seule tranche)
 ANNEE_MIN = 1880

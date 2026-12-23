@@ -413,11 +413,35 @@ def test_transferts_manuels():
     verifier("transferts : la copie locale s'applique aussi (Rodri au Barça)", d.carriere_affichee("9")[-1][2] == "FC Barcelona", d.carriere_affichee("9"))
 
 
+# --- Nettoyage final de la base (telecharger_transfermarkt.py) ---------------------------------
+
+def test_nettoyage():
+    """Noms avec caractères invisibles et années impossibles, corrigés avant l'écriture de joueurs_brut.json."""
+    # Imports ici : ces modules ne sont utiles qu'à ce test
+    import telecharger_transfermarkt as t  # Module testé (fonction nettoyer_base)
+    from datetime import date  # Pour connaître l'année en cours
+    # Année en cours, pour fabriquer des années « futures »
+    an = date.today().year
+    # Base fictive : un nom avec U+200E (invisible), une année "http", un passage futur, une fin future
+    base = {"clubs": {"1": "Club\u200e  Un", "2": "Club Deux"},
+            "joueurs": {"j1": {"nom": "Nemanja Vidic\u200e", "naissance": "1981-10-21", "liens": 1,
+                               "carriere": [["1", "http", "2006"], ["2", "2006", str(an + 1)], ["1", str(an + 1), None]]}}}
+    # Nettoyage (le résumé est ignoré ici grâce à une fonction qui n'affiche rien)
+    t.nettoyer_base(base, rapporter=lambda texte: None)
+    # Fiche nettoyée
+    fiche = base["joueurs"]["j1"]
+    verifier("nettoyage : caractère invisible retiré du nom", fiche["nom"] == "Nemanja Vidic", repr(fiche["nom"]))
+    verifier("nettoyage : nom de club nettoyé (invisible + double espace)", base["clubs"]["1"] == "Club Un", repr(base["clubs"]["1"]))
+    verifier("nettoyage : année « http » effacée", fiche["carriere"][0] == ["1", None, "2006"], fiche["carriere"])
+    verifier("nettoyage : fin future effacée (passage en cours)", fiche["carriere"][1] == ["2", "2006", None], fiche["carriere"])
+    verifier("nettoyage : passage qui commence dans le futur retiré", len(fiche["carriere"]) == 2, fiche["carriere"])
+
+
 # --- Lancement ----------------------------------------------------------------------------------
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels, test_nettoyage):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
