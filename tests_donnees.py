@@ -130,6 +130,39 @@ def test_jeunes():
         verifier(f"vrai club non confondu : {nom}", not d.est_equipe_jeunes_cle(d.cle_club(nom)))
 
 
+# --- 2 ter. Rattachement par les joueurs en commun quand le nom ne suffit pas ---------------------------------
+
+def test_rattachement_par_joueurs():
+    clubs = {"dz": "GNK Dinamo Zagreb", "lz": "NK Lokomotiva Zagreb", "dy": "Din. Zagreb U19",
+             "bj": "Club Atlético Boca Juniors", "by": "CABJ U20",
+             "hm": "Heart of Midlothian FC", "hp": "Hearts of Pine", "hy": "Hearts U18",
+             "aj": "Ajax Amsterdam", "zb": "Zeeburgia Yth"}
+    joueurs = {}
+    # 10 jeunes du Din. Zagreb U19 : 6 passent ensuite au Dinamo, 4 à la Lokomotiva (le Dinamo doit gagner)
+    for i in range(10):
+        joueurs[f"dy{i}"] = joueur(f"Zagreb {i}", [("dy", "2010", "2012"), ("dz" if i < 6 else "lz", "2012", "2016")])
+    # 5 jeunes du CABJ U20, tous passés ensuite à Boca : le sigle CABJ = Club Atlético Boca Juniors
+    for i in range(5):
+        joueurs[f"by{i}"] = joueur(f"Boca {i}", [("by", "2010", "2012"), ("bj", "2012", "2016")])
+    # 5 jeunes de Hearts U18, passés ensuite à Heart of Midlothian (et aucun à Hearts of Pine, au nom pourtant plus proche)
+    for i in range(5):
+        joueurs[f"hy{i}"] = joueur(f"Hearts {i}", [("hy", "2010", "2012"), ("hm", "2012", "2016")])
+    joueurs["pine"] = joueur("Joueur de Pine", [("hp", "2020", "2022")])
+    # 5 jeunes de Zeeburgia (club formateur d'Amsterdam), tous partis à l'Ajax : noms sans rapport, pas de rattachement
+    for i in range(5):
+        joueurs[f"zb{i}"] = joueur(f"Zeeburgia {i}", [("zb", "2010", "2012"), ("aj", "2012", "2016")])
+    charger(clubs, joueurs)
+    # Premier club affiché de chaque joueur (son équipe de jeunes, une fois rattachée)
+    premier = lambda qid: d.carriere_affichee(qid)[0][2]
+    verifier("Din. Zagreb U19 -> GNK Dinamo Zagreb (joueurs + début de nom)", premier("dy9") == "GNK Dinamo Zagreb", d.carriere_affichee("dy9"))
+    verifier("CABJ U20 -> Boca Juniors (joueurs + sigle)", premier("by0") == "Club Atlético Boca Juniors", d.carriere_affichee("by0"))
+    verifier("Hearts U18 -> Heart of Midlothian et pas Hearts of Pine", premier("hy0") == "Heart of Midlothian FC", d.carriere_affichee("hy0"))
+    verifier("Zeeburgia n'est pas rattaché à l'Ajax (noms sans rapport)", premier("zb0") == "Zeeburgia", d.carriere_affichee("zb0"))
+    # Tests directs du lien de nom
+    verifier("nom compatible : din zagreb / gnk dinamo zagreb", d._nom_compatible("din zagreb", "gnk dinamo zagreb", ()))
+    verifier("nom NON compatible : bristol city / bath city (mot trop courant)", not d._nom_compatible("bristol city", "bath city", ()))
+
+
 # --- 3. Inter : Milan ou Miami, joueur par joueur ----------------------------------------------
 
 def test_inter():
@@ -417,7 +450,7 @@ def test_transferts_manuels():
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_rattachement_par_joueurs, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]
