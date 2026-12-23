@@ -1,4 +1,4 @@
-# Robot de collecte des joueurs historiques (légendes nées avant 1980), à lancer À LA MAIN, une seule fois :
+# Robot de collecte des joueurs historiques (joueurs nés avant 1990), à lancer À LA MAIN, une seule fois :
 #   1. lance ajouter_historiques.py en mode collecte sur Wikidata (sur une machine de GitHub, pas sur ton PC) ;
 #   2. vérifie que le fichier obtenu n'est pas vide ;
 #   3. enregistre joueurs_historiques.json dans le dépôt (branche principale) ;
