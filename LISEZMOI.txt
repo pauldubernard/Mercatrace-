@@ -175,6 +175,8 @@ POINTS À CONNAÎTRE
   fois pour toutes sur Wikidata et écrit joueurs_historiques.json. Ce fichier doit être envoyé sur GitHub
   (Add file > Upload files) : le robot l'ajoute alors à la base chaque nuit. Si un joueur est aussi chez Transfermarkt
   (même identifiant, ou même nom et même date de naissance), c'est la fiche Transfermarkt qui est gardée.
+  Sur GitHub, le robot « Collecte des joueurs historiques » refait ce fichier ; la case « annee_debut » (1980 par défaut)
+  limite la collecte aux joueurs nés à partir de cette année, ajoutés au fichier existant (vide = tout refaire).
 - Joueurs en double (même joueur écrit de deux façons, ex. Mohammed Kudus / Mohamed Kudus) : fusionnés au chargement
   par fusion_joueurs.py, seulement si la date de naissance est la même ET le nom très proche (accents, Mohammed/Mohamed,
   deuxième prénom en plus). La fiche Transfermarkt est gardée et reçoit les clubs de l'autre fiche. Les jumeaux
