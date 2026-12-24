@@ -4,6 +4,8 @@
 #   3. enregistre joueurs_historiques.json dans le dépôt (branche principale) ;
 #   4. relance le robot "Mise à jour des données" pour que les légendes arrivent tout de suite dans le jeu.
 # À relancer seulement si tu veux changer de seuil de notoriété ou rafraîchir les légendes.
+# Si une collecte s'arrête (Wikidata en panne, limite de 6 heures), relance-la : elle reprend là où elle en était,
+# car les tranches déjà téléchargées sont sauvegardées entre deux lancements (dossier cache_historiques).
 
 # Nom affiché dans l'onglet Actions de GitHub
 name: Collecte des joueurs historiques
@@ -20,6 +22,14 @@ on:
         default: "12"
         # La case doit être remplie
         required: true
+      annee_debut:
+        # Vide : tout est recollecté (111 années, plusieurs heures). 1980 : seuls les joueurs nés de 1980 à 1989
+        # sont collectés puis ajoutés au fichier existant (10 années, bien plus court).
+        description: "Collecter seulement les joueurs nés à partir de cette année (vide = tout refaire)"
+        # Valeur proposée par défaut : la décennie qui manque
+        default: "1980"
+        # La case peut rester vide
+        required: false
 
 # Droits du robot : écrire dans le dépôt (contents) et relancer l'autre robot (actions)
 permissions:
@@ -47,11 +57,24 @@ jobs:
         with:
           python-version: "3.12"
 
-      # 3. Lance la collecte : on importe ajouter_historiques.py, on passe en mode collecte avec le seuil choisi,
+      # 3. Récupère les tranches déjà téléchargées lors d'un lancement précédent (dossier cache_historiques) :
+      #    si la dernière collecte s'est arrêtée (Wikidata en panne, limite de temps), celle-ci reprend où elle en était.
+      - name: Récupérer les tranches déjà collectées
+        uses: actions/cache/restore@v4
+        with:
+          path: cache_historiques
+          # Clé exacte jamais trouvée (numéro du lancement) : on prend la sauvegarde la plus récente qui commence ainsi
+          key: historiques-seuil${{ inputs.seuil }}-${{ github.run_id }}
+          restore-keys: historiques-seuil${{ inputs.seuil }}-
+
+      # 4. Lance la collecte : on importe ajouter_historiques.py, on passe en mode collecte avec le seuil choisi,
       #    puis on appelle sa fonction mode_collecte() (le fichier lui-même n'est pas modifié)
       - name: Collecter les légendes sur Wikidata
+        # Arrêt de la collecte au bout de 5 h 30 : il reste ainsi le temps de sauvegarder les tranches (étape 5)
+        timeout-minutes: 330
         env:
           SEUIL: ${{ inputs.seuil }}
+          ANNEE_DEBUT: ${{ inputs.annee_debut }}
         # python -u : affichage immédiat de chaque ligne (sinon l'avancement n'apparaît qu'à la fin du robot)
         run: |
           python -u -c "
@@ -59,10 +82,20 @@ jobs:
           import ajouter_historiques as a
           a.MODE_COMPTAGE = False
           a.SEUIL_LANGUES = int(os.environ['SEUIL'])
+          a.ANNEE_NAISSANCE_DEBUT = int(os.environ['ANNEE_DEBUT']) if os.environ.get('ANNEE_DEBUT') else None
           a.mode_collecte()
           "
 
-      # 4. Garde-fou : si le fichier contient trop peu de joueurs (Wikidata en panne...), on n'enregistre rien
+      # 5. Sauvegarde les tranches téléchargées, MÊME si la collecte a échoué ou a été arrêtée (always) :
+      #    le prochain lancement n'aura pas à les redemander à Wikidata
+      - name: Sauvegarder les tranches collectées
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: cache_historiques
+          key: historiques-seuil${{ inputs.seuil }}-${{ github.run_id }}
+
+      # 6. Garde-fou : si le fichier contient trop peu de joueurs (Wikidata en panne...), on n'enregistre rien
       - name: Vérifier le fichier
         run: |
           python -c "
@@ -73,7 +106,7 @@ jobs:
           assert n > 1000, 'Trop peu de joueurs : fichier non enregistré'
           "
 
-      # 5. Enregistre le fichier dans le dépôt, au nom du robot de GitHub
+      # 7. Enregistre le fichier dans le dépôt, au nom du robot de GitHub
       - name: Enregistrer joueurs_historiques.json
         run: |
           git config user.name "github-actions[bot]"
@@ -83,7 +116,7 @@ jobs:
           git diff --cached --quiet || git commit -m "Collecte des joueurs historiques (seuil ${{ inputs.seuil }})"
           git push
 
-      # 6. Relance le robot principal : il ajoute les légendes à la base et publie la nouvelle version du jeu
+      # 8. Relance le robot principal : il ajoute les légendes à la base et publie la nouvelle version du jeu
       - name: Relancer la mise à jour des données
         env:
           GH_TOKEN: ${{ github.token }}

@@ -54,6 +54,17 @@ ANNEE_NAISSANCE_MAX = 1990
 # Première année traitée une par une (les joueurs nés avant sont regroupés dans une seule tranche)
 ANNEE_MIN = 1880
 
+# None : on collecte toutes les années de naissance et joueurs_historiques.json est entièrement refait.
+# Une année (ex. 1980) : on ne collecte QUE les joueurs nés à partir de cette année, puis on les AJOUTE au fichier
+# joueurs_historiques.json déjà existant (les joueurs déjà présents sont gardés). Bien plus court : 10 années au lieu de 111.
+ANNEE_NAISSANCE_DEBUT = None
+
+# Quand Wikidata refuse même une tranche d'un seul jour, c'est qu'il est en panne ou surchargé (une journée de
+# naissances ne contient que quelques joueurs). On attend alors PAUSE_PANNE secondes et on réessaie, ESSAIS_PANNE fois,
+# avant d'arrêter la collecte proprement (les tranches déjà récupérées restent dans le cache pour la prochaine fois).
+ESSAIS_PANNE = 3
+PAUSE_PANNE = 120
+
 # Valeur marchande fictive donnée aux légendes (les jeux classent les joueurs par valeur en euros) :
 # valeur = (nombre de langues)² x COEFFICIENT_VALEUR, plafonnée. 5 langues = 0,5 M, 20 = 8 M, 60 = 72 M.
 COEFFICIENT_VALEUR = 20000
@@ -187,6 +198,26 @@ def chemin_cache(debut, fin):
     return os.path.join(DOSSIER_CACHE, f"seuil{SEUIL_LANGUES}_{debut.isoformat()}_{fin.isoformat()}.json")
 
 
+class WikidataEnPanne(Exception):
+    """Levée quand Wikidata ne répond plus, même pour une seule journée : la collecte s'arrête sans rien perdre."""
+
+
+def recuperer_jour(debut, fin):
+    """Interroge Wikidata pour une tranche d'un seul jour, avec plusieurs essais espacés (cas d'une panne passagère)."""
+    # Plusieurs essais, numérotés à partir de 1
+    for essai in range(1, ESSAIS_PANNE + 1):
+        try:
+            # Réponse obtenue : on renvoie les lignes simplifiées
+            return simplifier(cw.interroger(construire_requete(debut, fin)))
+        except cw.TrancheTropLourde as raison:
+            # Refus pour une seule journée : Wikidata est sans doute surchargé, on patiente avant de réessayer
+            print(f"  Wikidata ne répond pas pour le {debut} ({raison}) : attente {PAUSE_PANNE} s (essai {essai}/{ESSAIS_PANNE}).")
+            time.sleep(PAUSE_PANNE)
+    # Tous les essais ont échoué : on arrête la collecte au lieu de perdre les joueurs de ce jour en silence
+    raise WikidataEnPanne(f"Wikidata ne répond plus (tranche du {debut}) : relance la collecte plus tard, "
+                          "elle reprendra là où elle s'est arrêtée.")
+
+
 def recuperer_tranche(debut, fin):
     """Renvoie les lignes d'une tranche : depuis le cache, depuis Wikidata, ou en la coupant en deux si trop lourde."""
     # Si la tranche est déjà sauvegardée, on la relit sans interroger Wikidata
@@ -199,10 +230,15 @@ def recuperer_tranche(debut, fin):
         lignes = simplifier(cw.interroger(construire_requete(debut, fin)))
         print(f"  {debut} -> {fin} : {len(lignes)} lignes")
     except cw.TrancheTropLourde as raison:
-        # Une tranche d'un seul jour ne peut plus être coupée : on l'abandonne
+        # Une tranche d'un seul jour ne peut plus être coupée : on réessaie plus tard (avant, elle était abandonnée
+        # et ses joueurs perdus sans prévenir). recuperer_jour lève WikidataEnPanne si Wikidata ne répond toujours pas.
         if (fin - debut).days <= 1:
-            print(f"  Tranche {debut} abandonnée ({raison}).")
-            return []
+            lignes = recuperer_jour(debut, fin)
+            print(f"  {debut} -> {fin} : {len(lignes)} lignes (après attente)")
+            # Sauvegarde dans le cache, comme une tranche normale
+            with open(chemin, "w", encoding="utf-8") as f:
+                json.dump(lignes, f, ensure_ascii=False)
+            return lignes
         # Sinon on la coupe en deux moitiés égales et on assemble les résultats
         milieu = debut + timedelta(days=(fin - debut).days // 2)
         print(f"  Tranche {debut} -> {fin} trop lourde ({raison}) : découpée en deux.")
@@ -219,6 +255,9 @@ def construire_tranches():
     """Liste des tranches (debut, fin) : une tranche pour les très anciens, puis une par année de naissance."""
     tranches = [(date(1800, 1, 1), date(ANNEE_MIN, 1, 1))]
     tranches += [(date(a, 1, 1), date(a + 1, 1, 1)) for a in range(ANNEE_MIN, ANNEE_NAISSANCE_MAX)]
+    # Collecte partielle : on ne garde que les tranches qui commencent à partir de ANNEE_NAISSANCE_DEBUT
+    if ANNEE_NAISSANCE_DEBUT is not None:
+        tranches = [(debut, fin) for debut, fin in tranches if debut.year >= ANNEE_NAISSANCE_DEBUT]
     return tranches
 
 
@@ -251,7 +290,8 @@ def mode_collecte():
     """Lance la collecte tranche par tranche puis écrit joueurs_historiques.json."""
     os.makedirs(DOSSIER_CACHE, exist_ok=True)
     tranches = construire_tranches()
-    print(f"Collecte : {len(tranches)} tranches, seuil = {SEUIL_LANGUES} langues, nés avant {ANNEE_NAISSANCE_MAX}")
+    print(f"Collecte : {len(tranches)} tranches, seuil = {SEUIL_LANGUES} langues, nés avant {ANNEE_NAISSANCE_MAX}"
+          + (f" et à partir de {ANNEE_NAISSANCE_DEBUT}" if ANNEE_NAISSANCE_DEBUT is not None else ""))
     debut_total = time.time()
     toutes = []
     for numero, (debut, fin) in enumerate(tranches, start=1):
@@ -259,6 +299,19 @@ def mode_collecte():
         print(f"[{numero}/{len(tranches)}]")
         toutes += recuperer_tranche(debut, fin)
     base = fusionner(toutes)
+    # Collecte partielle : on ajoute les nouveaux joueurs au fichier existant au lieu de le remplacer
+    if ANNEE_NAISSANCE_DEBUT is not None and os.path.exists(FICHIER_SORTIE):
+        # Lecture du fichier déjà présent (joueurs des années non recollectées)
+        with open(FICHIER_SORTIE, encoding="utf-8") as f:
+            ancienne = json.load(f)
+        # Les joueurs recollectés remplacent leur ancienne fiche (même clé "wd:Q..."), les autres sont gardés
+        ancienne["joueurs"].update(base["joueurs"])
+        # Clubs : on ajoute seulement ceux qui manquent (les noms déjà connus ne changent pas)
+        for cle, nom in base["clubs"].items():
+            ancienne["clubs"].setdefault(cle, nom)
+        # Le résultat à écrire est le fichier complété
+        print(f"Ajout de {len(base['joueurs'])} joueurs nés à partir de {ANNEE_NAISSANCE_DEBUT} au fichier existant.")
+        base = ancienne
     with open(FICHIER_SORTIE, "w", encoding="utf-8") as f:
         json.dump(base, f, ensure_ascii=False)
     minutes = (time.time() - debut_total) / 60
