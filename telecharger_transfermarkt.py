@@ -22,6 +22,7 @@ import json  # Écriture du fichier joueurs_brut.json
 import os  # Chemins de fichiers
 import sys  # Pour quitter proprement quand ce fichier est lancé seul dans Thonny
 import time  # Chronomètre
+import unicodedata  # Repérage des caractères invisibles dans les noms (nettoyage final)
 import urllib.error  # Erreurs de téléchargement
 import urllib.request  # Téléchargement HTTP
 from datetime import date, timedelta  # Calcul de la période à compléter avec Wikidata
@@ -57,7 +58,7 @@ AJOUTER_MISE_A_JOUR_WIKIDATA = True
 # "Clubs" qui ne sont pas de vrais clubs : ils servent seulement à dater un départ
 CLUBS_IGNORES = {"without club", "retired", "career break", "unknown", "own youth"}
 
-# True : on ajoute à la base les joueurs historiques (légendes nées avant 1980) du fichier
+# True : on ajoute à la base les joueurs historiques (joueurs nés avant 1990) du fichier
 # joueurs_historiques.json, créé une fois pour toutes par ajouter_historiques.py. Mets False pour les retirer.
 AJOUTER_HISTORIQUES = True
 
@@ -248,6 +249,86 @@ def construire_base(lignes_joueurs, lignes_transferts):
     return {"clubs": clubs, "joueurs": joueurs, "premiere_division": clubs_premiere_division(lignes_joueurs)}
 
 
+# --- Nettoyage final de la base -----------------------------------------------------
+
+def nettoyer_texte(texte):
+    """Retire les caractères invisibles d'un nom et réduit les espaces multiples à un seul.
+
+    Exemple : "Nemanja Vidic" suivi d'un caractère invisible (U+200E, « marque gauche-à-droite ») devient
+    "Nemanja Vidic" : sans ce nettoyage, la recherche « vidic » ne le trouvait pas."""
+    # Texte vide ou absent : rien à nettoyer
+    if not texte:
+        return texte
+    # On garde chaque caractère sauf ceux de la catégorie Unicode "Cf" (caractères de mise en forme invisibles)
+    visible = "".join(c for c in texte if unicodedata.category(c) != "Cf")
+    # split() coupe sur tous les espaces (même multiples) et join() remet un seul espace entre les mots
+    return " ".join(visible.split())
+
+
+def annee_valide(texte, annee_max):
+    """Renvoie l'année si c'est bien une année sur 4 chiffres qui ne dépasse pas annee_max, sinon None.
+
+    Exemples : "2015" -> "2015" ; "http" (date « inconnue » mal lue sur Wikidata) -> None ; "2030" -> None."""
+    # Année absente : on la laisse absente
+    if not texte:
+        return None
+    # Exactement 4 chiffres et pas dans le futur : année gardée telle quelle
+    if len(texte) == 4 and texte.isdigit() and texte <= str(annee_max):
+        return texte
+    # Tout le reste (texte, année future) est considéré comme inconnu
+    return None
+
+
+def nettoyer_base(base, rapporter=print):
+    """Corrige sur place les petites erreurs des données : noms avec caractères invisibles et années impossibles.
+
+    - Passage qui commence dans le futur (transfert déjà signé pour la saison prochaine) : retiré, le joueur
+      n'a pas encore joué dans ce club.
+    - Année de fin dans le futur ou année illisible : remplacée par « inconnue » (None)."""
+    # Année en cours : aucune année de la base ne doit la dépasser
+    annee_max = date.today().year
+    # Compteurs pour le résumé
+    noms_corriges = 0  # Noms de joueurs ou de clubs nettoyés
+    passages_retires = 0  # Passages qui commencent dans le futur
+    annees_corrigees = 0  # Années illisibles ou futures remplacées par None
+
+    # Noms des clubs : nettoyés un par un
+    for cle, nom in base["clubs"].items():
+        propre = nettoyer_texte(nom)
+        # On ne compte que les noms réellement modifiés
+        if propre != nom:
+            base["clubs"][cle] = propre
+            noms_corriges += 1
+
+    # Fiches des joueurs
+    for fiche in base["joueurs"].values():
+        # Nom du joueur nettoyé
+        propre = nettoyer_texte(fiche["nom"])
+        if propre != fiche["nom"]:
+            fiche["nom"] = propre
+            noms_corriges += 1
+        # Nouvelle carrière, construite passage par passage
+        carriere = []
+        for club, debut, fin in fiche["carriere"]:
+            # Début dans le futur (4 chiffres mais après l'année en cours) : passage retiré
+            if debut and debut.isdigit() and len(debut) == 4 and debut > str(annee_max):
+                passages_retires += 1
+                continue
+            # Années vérifiées (None si illisibles ou futures)
+            debut_ok = annee_valide(debut, annee_max)
+            fin_ok = annee_valide(fin, annee_max)
+            # On compte les années qui ont dû être effacées
+            annees_corrigees += (debut_ok != debut) + (fin_ok != fin)
+            # Passage gardé, au même format [club, début, fin]
+            carriere.append([club, debut_ok, fin_ok])
+        # Remplace l'ancienne carrière par la carrière nettoyée
+        fiche["carriere"] = carriere
+
+    # Résumé de l'étape
+    rapporter(f"Nettoyage : {noms_corriges} noms corrigés, {passages_retires} passages futurs retirés, "
+              f"{annees_corrigees} années impossibles effacées.")
+
+
 # --- Joueurs historiques (légendes) -------------------------------------------------
 
 def trouver_fichier_historiques():
@@ -279,7 +360,8 @@ def ajouter_historiques(base, rapporter=print):
         historiques = json.load(f)
 
     # Clés de repérage des joueurs déjà présents : "nom normalisé|date de naissance" (ex. "luis figo|1972-11-04")
-    deja_presents = {f"{d.normaliser(fiche['nom'])}|{fiche['naissance']}" for fiche in base["joueurs"].values()}
+    # (nettoyer_texte retire d'abord les caractères invisibles, pour qu'ils n'empêchent pas de reconnaître un doublon)
+    deja_presents = {f"{d.normaliser(nettoyer_texte(fiche['nom']))}|{fiche['naissance']}" for fiche in base["joueurs"].values()}
 
     # Compteurs pour le résumé affiché à la fin
     ajoutes = 0  # Légendes réellement ajoutées
@@ -295,7 +377,7 @@ def ajouter_historiques(base, rapporter=print):
         # Identifiant Transfermarkt de la légende (None si Wikidata ne le connaît pas)
         tm = fiche.get("tm")
         # Clé de repérage nom + date de naissance de la légende
-        cle = f"{d.normaliser(fiche['nom'])}|{fiche.get('naissance') or ''}"
+        cle = f"{d.normaliser(nettoyer_texte(fiche['nom']))}|{fiche.get('naissance') or ''}"
         # Doublon : même identifiant Transfermarkt, ou même nom et même date de naissance (date connue)
         if (tm and tm in base["joueurs"]) or (fiche.get("naissance") and cle in deja_presents):
             doublons += 1
@@ -405,6 +487,9 @@ def construire_et_ecrire(rapporter=print):
         except Exception as erreur:
             # Fichier abîmé ou mal formé : on garde la base sans les légendes
             rapporter(f"Joueurs historiques ignorés à cause d'une erreur ({type(erreur).__name__} : {erreur}).")
+    # Nettoyage des petites erreurs (noms avec caractères invisibles, années impossibles), sur toute la base
+    d.PROGRES["texte"] = "Nettoyage des noms et des années"
+    nettoyer_base(base, rapporter)
     # On retire les joueurs qui n'ont aucun club (inutilisables dans le jeu)
     base["joueurs"] = {pid: fiche for pid, fiche in base["joueurs"].items() if fiche["carriere"]}
     # Écriture du fichier final (fichier temporaire puis remplacement, pour ne jamais laisser un fichier à moitié écrit)
