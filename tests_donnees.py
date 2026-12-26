@@ -163,6 +163,33 @@ def test_rattachement_par_joueurs():
     verifier("nom NON compatible : bristol city / bath city (mot trop courant)", not d._nom_compatible("bristol city", "bath city", ()))
 
 
+# --- 3 bis. Un vrai club n'est pas un « nom court » (FC Barcelona / Barcelona SC de Guayaquil) ----------------
+
+def test_vrai_club_pas_nom_court():
+    # Identifiants Transfermarkt (chiffres) : FC Barcelona (clé "barcelona"), Barcelona SC de Guayaquil, et deux petits
+    # clubs de Wikidata ("Barcelona EC", "Barcelona BA") qui faisaient croire que "barcelona" était un nom court ambigu
+    clubs = {"131": "FC Barcelona", "3523": "Barcelona SC", "wd:Q1": "Barcelona EC", "wd:Q2": "Barcelona BA",
+             "221": "Santos Futebol Clube", "1403": "Santos Laguna", "wd:Q3": "Santos Tartu"}
+    joueurs = {}
+    # 12 joueurs du FC Barcelona (au moins NOMS_COURTS_VRAI_CLUB passages), dont « Messi »
+    for i in range(12):
+        joueurs[f"b{i}"] = joueur(f"Barcelone {i}", [("131", "2005", "2010")])
+    # 150 joueurs de Guayaquil : sans la correction, ce club « nettement plus peuplé » récupérait les passages du Barça
+    for i in range(150):
+        joueurs[f"g{i}"] = joueur(f"Guayaquil {i}", [("3523", "2005", "2010")])
+    joueurs["w1"] = joueur("Wikidata 1", [("wd:Q1", "1970", "1972")])
+    joueurs["w2"] = joueur("Wikidata 2", [("wd:Q2", "1970", "1972")])
+    # Même chose pour Santos : 12 joueurs de Santos FC, 150 de Santos Laguna
+    for i in range(12):
+        joueurs[f"s{i}"] = joueur(f"Santos {i}", [("221", "2009", "2013")])
+    for i in range(150):
+        joueurs[f"l{i}"] = joueur(f"Laguna {i}", [("1403", "2009", "2013")])
+    joueurs["w3"] = joueur("Wikidata 3", [("wd:Q3", "1970", "1972")])
+    charger(clubs, joueurs)
+    verifier("FC Barcelona reste FC Barcelona (pas Barcelona SC)", d.carriere_affichee("b0")[0][2] == "FC Barcelona", d.carriere_affichee("b0"))
+    verifier("Santos FC reste Santos (pas Santos Laguna)", d.carriere_affichee("s0")[0][2] == "Santos Futebol Clube", d.carriere_affichee("s0"))
+
+
 # --- 3. Inter : Milan ou Miami, joueur par joueur ----------------------------------------------
 
 def test_inter():
@@ -474,7 +501,7 @@ def test_nettoyage():
 
 if __name__ == "__main__":
     print(f"Version de donnees.py : {d.VERSION_DONNEES} ({len(d.ALIAS_CLE)} variantes de clubs connues)\n")
-    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_rattachement_par_joueurs, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels, test_nettoyage):
+    for test in (test_variantes, test_jeunes, test_inter, test_rattachement_force, test_rattachement_par_joueurs, test_vrai_club_pas_nom_court, test_niveau_facile, test_ambigus_et_noms_courts, test_orthographe, test_carrieres, test_noms_legendes, test_cache, test_doublons_joueurs, test_transferts_manuels, test_nettoyage):
         print(f"--- {test.__name__}")
         test()
     echecs = [nom for nom, ok in RESULTATS if not ok]

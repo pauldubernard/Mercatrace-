@@ -212,7 +212,7 @@ MOTIF_RESERVE_MILIEU = re.compile(
     re.IGNORECASE)  # Majuscules et minuscules traitées pareil ("Ii", "iI"...)
 
 # Version du module : affichée sur la page d'accueil, pour vérifier que c'est bien le bon fichier qui tourne
-VERSION_DONNEES = "2026-12-23-a"
+VERSION_DONNEES = "2026-12-26-a"
 
 # Rapprochement des noms courts et des mentions (« Newcastle » = « Newcastle United », « Arsenal » = « AFC Arsenal ») :
 # deux clubs sont fusionnés seulement si assez de joueurs ont le MÊME séjour dans les deux (arrivée et départ à 1 an près)
@@ -240,6 +240,10 @@ ORTHO_RATIO_CONFLITS = 3  # et 3 fois plus de séjours identiques que de joueurs
 # Mots qui désignent une équipe féminine (jamais rapprochée d'un club masculin)
 MOTS_FEMININS = {"women", "womens", "woman", "frauen", "damen", "feminin", "feminine", "femenino", "femeni", "femminile",
                  "feminino", "ladies"}
+
+# Nom court ambigu (« Inter » : Milan ou Miami) : il n'est PAS ambigu s'il est le nom d'un vrai club de Transfermarkt
+# ayant au moins ce nombre de passages (« FC Barcelona » -> clé « barcelona », « Santos FC » -> clé « santos »)
+NOMS_COURTS_VRAI_CLUB = 10
 
 # Rattachement FORCÉ des équipes de jeunes et réserves restantes (choix de Paul : plus aucun club jeune ni réserve)
 # Quand le nom ne suffit pas (« RM Castilla », « FCM Youth »), un club dont les initiales correspondent est aussi
@@ -1272,9 +1276,10 @@ def resoudre_noms_courts(cle_par_id, ambigus_jeunes=None):
       2. un club possible n'existait pas encore à cette date (Inter Miami avant 2019) : on l'écarte ;
       3. un club est nettement plus peuplé que les autres (10 fois plus, au moins 100 joueurs) : c'est lui ;
       4. sinon le passage reste tel quel (il est listé par controle_doublons.py pour décision à la main).
+    Un nom qui est celui d'un vrai club de Transfermarkt ("FC Barcelona" -> "barcelona") n'est jamais traité comme court.
     Les équipes de jeunes ou réserves AMBIGUËS (Inter U19 : Milan ou Miami) sont traitées de la même façon.
     Modifie les carrières en mémoire et renvoie le bilan."""
-    bilan = {"reaffectes": 0, "restants": {}, "candidats": {}}
+    bilan = {"reaffectes": 0, "restants": {}, "candidats": {}, "vrais_clubs": []}
     # Clés finales, leurs mots, et un identifiant de club représentatif de chaque clé
     id_de_cle = {}
     for club_id, cle in cle_par_id.items():
@@ -1289,6 +1294,32 @@ def resoudre_noms_courts(cle_par_id, ambigus_jeunes=None):
             par_debut.setdefault(tuple(mots[a][:k]), []).append(a)
     # Noms courts : clés dont les mots sont le DÉBUT d'au moins deux autres clubs plus longs
     candidats_de = {c: par_debut[tuple(mots[c])] for c in finales if len(par_debut.get(tuple(mots[c]), ())) >= 2}
+    # Un nom « court » qui est en fait le nom d'un VRAI club de Transfermarkt n'est pas ambigu : "FC Barcelona" donne la
+    # clé "barcelona" (le FC est retiré), "Santos Futebol Clube" la clé "santos". Depuis l'ajout des légendes de Wikidata,
+    # de petits clubs comme "Barcelona EC" ou "Santos Tartu" faisaient croire que "barcelona" était un nom court, et les
+    # passages de Messi partaient au Barcelona SC de Guayaquil. Un identifiant Transfermarkt (que des chiffres) désigne
+    # toujours UN club précis : si une clé contient un tel club adulte assez peuplé, écrit avec son nom COMPLET
+    # ("FC Barcelona", "Paris FC" : le nom contient plus que la clé), elle n'est plus traitée ici. Un club écrit seulement
+    # "Dinamo" ou "Racing" reste ambigu (on ne sait pas lequel c'est) et continue d'être départagé joueur par joueur.
+    passages_par_id = {}
+    for fiche in JOUEURS.values():
+        for passage in fiche["carriere"]:
+            # Nombre de passages de chaque identifiant de club
+            passages_par_id[passage[0]] = passages_par_id.get(passage[0], 0) + 1
+    vrais_clubs = set()
+    for club_id, cle in cle_par_id.items():
+        # Clé courte candidate, identifiant Transfermarkt (chiffres seulement), au moins NOMS_COURTS_VRAI_CLUB passages,
+        # nom d'équipe adulte (pas « Inter U19 », dont le club mère est justement inconnu), et nom complet : le nom
+        # normalisé a plus de mots que la clé ("fc barcelona" : 2 mots, clé "barcelona" : 1 mot ; mais "Dinamo" : 1 mot,
+        # clé "dynamo" : 1 mot, donc ambigu)
+        nom_club = CLUBS.get(club_id, "")
+        if (cle in candidats_de and str(club_id).isdigit() and passages_par_id.get(club_id, 0) >= NOMS_COURTS_VRAI_CLUB
+                and not est_equipe_jeunes_cle(cle_club(nom_club)) and len(normaliser(nom_club).split()) > len(cle.split())):
+            vrais_clubs.add(cle)
+    for cle in vrais_clubs:
+        # Ce nom désigne un vrai club : ses passages restent où ils sont
+        del candidats_de[cle]
+    bilan["vrais_clubs"] = sorted(vrais_clubs)
     # Équipes de jeunes ou réserves dont le club principal est ambigu : leurs candidats sont déjà connus
     for jeune, possibles in (ambigus_jeunes or {}).items():
         if len(possibles) >= 2 and jeune in id_de_cle:
